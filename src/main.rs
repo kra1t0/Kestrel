@@ -1,88 +1,74 @@
-use bollard::container::{ListContainersOptions, LogsOptions}; // for docker containers
-// use bollard::{Docker, container};
+use axum::{
+    Router,
+    response::sse::{Event, Sse},
+    routing::get,
+};
 use bollard::Docker;
+use bollard::container::LogsOptions;
+use colored::*;
+use std::convert::Infallible;
 use std::error::Error;
 use tokio_stream::StreamExt;
 
-use colored::*;
-
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    tracing_subscriber::fmt::init(); // init the logging tracker
-    println!("{}", "[*] Kestrel Engine Started.. ".green());
+    //Init logs for server activity in console
+    tracing_subscriber::fmt::init();
 
-    //connecting to docker socket
-    let docker = Docker::connect_with_local_defaults()?;
+    //route to map the HTTP Get "/logs" route
+    let app = Router::new().route("/logs", get(stream_logs_handler));
 
-    println!("{}", "[+] Connected to Docker Socket".green());
+    //Server to localhost
+    let address = "127.0.0.1:3000";
+    let listener = tokio::net::TcpListener::bind(address).await?;
+    println!(
+        "[+] Kestrel server started successfully on {}",
+        address.to_string().green()
+    );
+    println!(
+        "{}",
+        "[=] Test live stream using `curl -N http://127.0.0.1:3000/logs` ".green()
+    );
 
-    //query to fetch all running containers
-    let options: Option<ListContainersOptions<String>> = None;
+    axum::serve(listener, app).await?;
+    Ok(())
+}
 
-    //awaitin response to get the container list
-    let containers = docker.list_containers(options).await?;
+async fn stream_logs_handler() -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
+    //connect to local docker
+    let docker = Docker::connect_with_local_defaults().unwrap();
 
-    //extract the first running container.
-    let target_container = match containers.first() {
-        Some(c) => c,
-        None => {
-            println!("{}", "[-] No running containers found.".red());
-            return Ok(());
-        }
+    //get the first container
+    let containers = docker.list_containers::<String>(None).await.unwrap();
+    let container_id = match containers.first() {
+        Some(c) => c.id.clone().unwrap_or_default(),
+        None => "No-container-found".to_string(),
     };
 
-    //extract the ID and Name of the container
-    let container_id = target_container.id.as_deref().unwrap_or("unknown");
-    let container_name = target_container
-        .names
-        .as_ref()
-        .and_then(|n| n.first().map(|s| s.as_str()))
-        .unwrap_or("unknown");
-
-    println!(
-        "[+] Connected. Streaming logs for {} [{:.12}]",
-        container_name, container_id
-    );
-    println!("--- Continuous Log Stream Start ---- \n");
-
-    //Get the 5 line tail for the stdout + stderr
+    //setup logstream options
     let log_options = Some(LogsOptions::<String> {
         follow: true,
         stdout: true,
         stderr: true,
-        tail: "5".to_string(),
+        tail: "10".to_string(),
         ..Default::default()
     });
 
-    //invoke the logs API endpoint, returns the Async Stream
-    let mut log_stream = docker.logs(container_id, log_options);
+    //captures the raw Docker stream
+    let log_stream = docker.logs(&container_id, log_options);
 
-    //loop to wait for the next chunk of data from the socket.
-    while let Some(log_result) = log_stream.next().await {
-        match log_result {
-            Ok(log_output) => {
-                match log_output {
-                    // bollard::container::LogOutput::StdOut(bytes) => {
-                    //     let text = String::from_utf8_lossy(&bytes);
-                    //     print!("[STDOUT] {}", text);
-                    // }
-                    bollard::container::LogOutput::StdOut { message } => {
-                        let text = String::from_utf8_lossy(&message);
-                        println!("[STDOUT] {}", text);
-                    }
-
-                    bollard::container::LogOutput::StdErr { message } => {
-                        let text = String::from_utf8_lossy(&message);
-                        print!("[STDERR] {}", text);
-                    }
-                    _ => {} //forget about the others and ignore
-                }
-            }
-            Err(e) => {
-                eprintln!("Error reading logs : {}", e)
-            }
+    //Raw docker bytes stream to Auxm web events
+    let web_stream = log_stream.map(|log_result| match log_result {
+        Ok(bollard::container::LogOutput::StdOut { message }) => {
+            let text = String::from_utf8_lossy(&message).into_owned();
+            Ok(Event::default().data(text))
         }
-    }
-    println!("{}", "\n [-] Stream Closed".red());
-    Ok(())
+        Ok(bollard::container::LogOutput::StdErr { message }) => {
+            let text = String::from_utf8_lossy(&message).into_owned();
+            Ok(Event::default().data(text))
+        }
+        _ => Ok(Event::default().data("...")),
+    });
+
+    Sse::new(web_stream)
 }

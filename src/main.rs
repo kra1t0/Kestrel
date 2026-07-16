@@ -1,5 +1,6 @@
 use axum::{
-    Router,
+    Json, Router,
+    extract::Path,
     response::sse::{Event, Sse},
     routing::get,
 };
@@ -16,7 +17,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     tracing_subscriber::fmt::init();
 
     //route to map the HTTP Get "/logs" route
-    let app = Router::new().route("/logs", get(stream_logs_handler));
+    let app = Router::new()
+        .route("/logs/:id", get(stream_logs_handler))
+        .route("/containers", get(list_containers_handler));
 
     //Server to localhost
     let address = "127.0.0.1:3000";
@@ -27,23 +30,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
     );
     println!(
         "{}",
-        "[=] Test live stream using `curl -N http://127.0.0.1:3000/logs` ".green()
+        "[=] Test dynamic stream using `curl -N http://127.0.0.1:3000/<CONTAINER_ID>` ".green()
+    );
+    println!(
+        "{}",
+        "[=] Test container list using `curl -N http://127.0.0.1:3000/containers` ".blue()
     );
 
     axum::serve(listener, app).await?;
     Ok(())
 }
 
-async fn stream_logs_handler() -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
+async fn stream_logs_handler(
+    Path(container_id): Path<String>,
+) -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
     //connect to local docker
     let docker = Docker::connect_with_local_defaults().unwrap();
-
-    //get the first container
-    let containers = docker.list_containers::<String>(None).await.unwrap();
-    let container_id = match containers.first() {
-        Some(c) => c.id.clone().unwrap_or_default(),
-        None => "No-container-found".to_string(),
-    };
 
     //setup logstream options
     let log_options = Some(LogsOptions::<String> {
@@ -71,4 +73,29 @@ async fn stream_logs_handler() -> Sse<impl tokio_stream::Stream<Item = Result<Ev
     });
 
     Sse::new(web_stream)
+}
+
+async fn list_containers_handler() -> Json<serde_json::Value> {
+    let docker = Docker::connect_with_local_defaults().unwrap();
+
+    //get the running containers
+    let containers = docker.list_containers::<String>(None).await.unwrap();
+
+    let mut list = vec![];
+    for c in containers {
+        let name = c
+            .names
+            .and_then(|n| n.first().cloned())
+            .unwrap_or_else(|| "Unknown".to_string());
+        let id = c.id.unwrap_or_default();
+        let state = c.state.unwrap_or_default();
+
+        list.push(serde_json::json!({
+            "id":id,
+            "name":name.replace("/", ""),
+            "state":state
+        }));
+    }
+
+    Json(serde_json::json!(list))
 }

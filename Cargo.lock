@@ -9,6 +9,8 @@ dependencies = [
  "axum",
  "bollard",
  "colored",
+ "serde",
+ "serde_json",
  "tokio",
  "tokio-stream",
  "tracing",

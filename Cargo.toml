@@ -13,5 +13,9 @@ bollard = "0.15" #Docker API client
 tracing = "0.1"
 tracing-subscriber = "0.3"
 
+#Json Data serilization
+serde = { version = "1.0", features = ["derive"] }
+
 #For colorization in console
 colored = "2.1"
+serde_json = "1.0.150"

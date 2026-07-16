@@ -1,7 +1,10 @@
 use axum::{
     Json, Router,
     extract::Path,
-    response::sse::{Event, Sse},
+    response::{
+        Html,
+        sse::{Event, Sse},
+    },
     routing::get,
 };
 use bollard::Docker;
@@ -18,6 +21,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     //route to map the HTTP Get "/logs" route
     let app = Router::new()
+        .route("/", get(ui_dashboard_handler))
         .route("/logs/:id", get(stream_logs_handler))
         .route("/containers", get(list_containers_handler));
 
@@ -28,15 +32,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         "[+] Kestrel server started successfully on {}",
         address.to_string().green()
     );
-    println!(
-        "{}",
-        "[=] Test dynamic stream using `curl -N http://127.0.0.1:3000/<CONTAINER_ID>` ".green()
-    );
-    println!(
-        "{}",
-        "[=] Test container list using `curl -N http://127.0.0.1:3000/containers` ".blue()
-    );
-
     axum::serve(listener, app).await?;
     Ok(())
 }
@@ -52,7 +47,7 @@ async fn stream_logs_handler(
         follow: true,
         stdout: true,
         stderr: true,
-        tail: "10".to_string(),
+        tail: "30".to_string(),
         ..Default::default()
     });
 
@@ -66,7 +61,7 @@ async fn stream_logs_handler(
             Ok(Event::default().data(text))
         }
         Ok(bollard::container::LogOutput::StdErr { message }) => {
-            let text = String::from_utf8_lossy(&message).into_owned();
+            let text = format!("[ERROR] {}", String::from_utf8_lossy(&message).into_owned());
             Ok(Event::default().data(text))
         }
         _ => Ok(Event::default().data("...")),
@@ -98,4 +93,9 @@ async fn list_containers_handler() -> Json<serde_json::Value> {
     }
 
     Json(serde_json::json!(list))
+}
+
+async fn ui_dashboard_handler() -> Html<&'static str> {
+    let html_content = include_str!("index.html");
+    Html(html_content)
 }

@@ -5,92 +5,327 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>🦅 Kestrel Dashboard</title>
     <style>
+        :root {
+            --bg-main: #0b0f19;
+            --bg-sidebar: #111827;
+            --bg-card: #1f2937;
+            --bg-card-hover: #374151;
+            --accent-blue: #3b82f6;
+            --border-color: #1f2937;
+            --text-muted: #9ca3af;
+            --text-light: #f3f4f6;
+            --terminal-bg: #030712;
+            --error-red: #ef4444;
+            --error-bg: rgba(239, 68, 68, 0.08);
+        }
+
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; height: 100vh; background: #0d1117; color: #c9d1d9; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; height: 100vh; background: var(--bg-main); color: var(--text-light); overflow: hidden; }
 
-        /* Sidebar layout styling */
-        #sidebar { width: 300px; background: #161b22; border-right: 1px solid #30363d; display: flex; flex-direction: column; }
-        #sidebar-header { padding: 20px; font-weight: bold; font-size: 1.2rem; border-bottom: 1px solid #30363d; color: #f0f6fc; display: flex; align-items: center; gap: 10px; }
-        #container-list { flex: 1; overflow-y: auto; padding: 10px; list-style: none; }
-        .container-item { padding: 12px; margin-bottom: 8px; border-radius: 6px; cursor: pointer; background: #21262d; border: 1px solid transparent; transition: all 0.2s; }
-        .container-item:hover { background: #30363d; }
-        .container-item.active { background: #1f6feb; border-color: #58a6ff; color: white; }
-        .status-dot { inline-size: 8px; block-size: 8px; background: #238636; border-radius: 50%; display: inline-block; margin-right: 8px; }
+        #sidebar { width: 320px; background: var(--bg-sidebar); border-right: 1px solid var(--border-color); display: flex; flex-direction: column; }
+        #sidebar-header { padding: 24px; font-weight: 800; font-size: 1.4rem; border-bottom: 1px solid var(--border-color); color: #fff; letter-spacing: -0.05em; }
+        #container-list { flex: 1; overflow-y: auto; padding: 16px; list-style: none; }
 
-        /* Real-time terminal log viewer window styling */
-        #viewer { flex: 1; display: flex; flex-direction: column; background: #040d21; }
-        #viewer-header { padding: 20px; background: #161b22; border-bottom: 1px solid #30363d; font-weight: 500; }
-        #log-window { flex: 1; overflow-y: auto; padding: 20px; font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace; font-size: 0.9rem; line-height: 1.5; white-space: pre-wrap; word-break: break-all; }
-        .log-line { margin-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.02); }
+        .container-item { padding: 14px 16px; margin-bottom: 10px; border-radius: 8px; cursor: pointer; background: rgba(255, 255, 255, 0.02); border: 1px solid var(--border-color); transition: all 0.2s; display: flex; align-items: center; justify-content: space-between; }
+        .container-item:hover { background: var(--bg-card-hover); border-color: #4b5563; }
+        .container-item.active { background: var(--accent-blue); border-color: #60a5fa; color: white; box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3); }
+
+        .container-info { display: flex; align-items: center; gap: 10px; }
+        .status-dot { width: 8px; height: 8px; background: #10b981; border-radius: 50%; display: inline-block; box-shadow: 0 0 8px #10b981; }
+        .state-tag { font-size: 0.7rem; text-transform: uppercase; background: rgba(16, 185, 129, 0.1); color: #10b981; padding: 2px 6px; border-radius: 4px; font-weight: 700; }
+        .container-item.active .state-tag { background: rgba(255, 255, 255, 0.2); color: white; }
+
+        #viewer { flex: 1; display: flex; flex-direction: column; background: var(--terminal-bg); position: relative; }
+        #viewer-header { padding: 18px 24px; background: var(--bg-sidebar); border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; }
+        #container-title { font-weight: 600; font-size: 1.05rem; color: #fff; }
+        #search-filter { background: var(--bg-main); border: 1px solid var(--border-color); color: var(--text-light); padding: 10px 16px; border-radius: 8px; font-size: 0.85rem; width: 280px; outline: none; }
+        #search-filter:focus { border-color: var(--accent-blue); }
+
+        #log-window { flex: 1; overflow-y: auto; padding: 24px; font-family: "JetBrains Mono", "Fira Code", monospace; font-size: 0.88rem; line-height: 1.6; color: #e5e7eb; }
+
+        /* Interactive Log Lines with Pointer Triggers */
+        .log-line { padding: 6px 12px; margin-bottom: 2px; border-radius: 4px; border-left: 3px solid transparent; white-space: pre-wrap; word-break: break-all; cursor: pointer; transition: background 0.1s; }
+        .log-line.hidden { display: none; }
+        .log-line:nth-child(even) { background: rgba(255, 255, 255, 0.015); }
+        .log-line:hover { background: rgba(255, 255, 255, 0.05); }
+        .log-line.error-line { color: var(--error-red); background: var(--error-bg) !important; border-left-color: var(--error-red); }
+
+        /* Persistent Highlight Anchor State Styling */
+        .log-line.selected-line {
+            background: rgba(59, 130, 246, 0.15) !important;
+            border-left-color: var(--accent-blue) !important;
+            box-shadow: inset 0 0 8px rgba(59, 130, 246, 0.2);
+            font-weight: 500;
+        }
+
+        /* Hovering Context Modal Architecture */
+        #details-modal {
+            position: fixed;
+            z-index: 1000;
+            width: 480px;
+            max-height: 420px;
+            background: var(--bg-sidebar);
+            border: 1px solid #374151;
+            border-radius: 12px;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+            display: none; /* Controlled via JavaScript triggers */
+            flex-direction: column;
+            overflow: hidden;
+            animation: popFadeIn 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        @keyframes popFadeIn {
+            from { opacity: 0; transform: scale(0.96) translateY(4px); }
+            to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+
+        .modal-header { padding: 12px 16px; background: #1f2937; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; }
+        .modal-tabs { display: flex; gap: 8px; }
+
+        /* Custom UI Tab Toggles */
+        .tab-btn { background: transparent; border: none; color: var(--text-muted); padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 0.8rem; font-weight: 600; transition: all 0.2s; }
+        .tab-btn:hover { color: #fff; background: rgba(255,255,255,0.05); }
+        .tab-btn.active { color: #fff; background: var(--accent-blue); }
+
+        .close-btn { background: transparent; border: none; color: var(--text-muted); cursor: pointer; font-size: 1.1rem; }
+        .close-btn:hover { color: var(--error-red); }
+
+        .modal-body { flex: 1; overflow-y: auto; padding: 16px; font-family: inherit; }
+
+        /* Clean Flexbox Matrix Form Content - Adhering Strictly to Structural Constraints */
+        .field-form { display: flex; flex-direction: column; gap: 8px; }
+        .field-row { display: flex; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.04); font-size: 0.85rem; align-items: flex-start; }
+        .field-row:last-child { border-bottom: none; }
+        .field-key { color: #60a5fa; font-weight: 600; width: 110px; flex-shrink: 0; font-family: monospace; }
+        .field-value { color: #e5e7eb; word-break: break-all; font-family: monospace; }
+
+        .raw-json-view { font-family: "JetBrains Mono", monospace; font-size: 0.8rem; white-space: pre; color: #34d399; background: #030712; padding: 12px; border-radius: 6px; overflow-x: auto; }
+
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-thumb { background: #374151; border-radius: 3px; }
     </style>
 </head>
 <body>
 
     <div id="sidebar">
-        <div id="sidebar-header">Kestrel</div>
-        <ul id="container-list">
-            </ul>
+        <div id="sidebar-header">🦅 Kestrel</div>
+        <ul id="container-list"></ul>
     </div>
 
     <div id="viewer">
-        <div id="viewer-header">Select a container from the sidebar to begin streaming...</div>
+        <div id="viewer-header">
+            <div id="container-title">Select a container to stream...</div>
+            <input type="text" id="search-filter" placeholder="Filter logs... (e.g. 'auth')" disabled>
+        </div>
         <div id="log-window"></div>
     </div>
 
+    <div id="details-modal">
+        <div class="modal-header">
+            <div class="modal-tabs">
+                <button class="tab-btn active" id="tab-fields" onclick="switchModalTab('fields')">Field Form</button>
+                <button class="tab-btn" id="tab-raw" onclick="switchModalTab('raw')">Raw Structured JSON</button>
+            </div>
+            <button class="close-btn" onclick="closeDetailsModal()">✕</button>
+        </div>
+        <div class="modal-body" id="modal-content"></div>
+    </div>
+
     <script>
-            const containerList = document.getElementById('container-list');
-            const logWindow = document.getElementById('log-window');
-            const viewerHeader = document.getElementById('viewer-header');
-            let currentEventSource = null;
+        const containerList = document.getElementById('container-list');
+        const logWindow = document.getElementById('log-window');
+        const containerTitle = document.getElementById('container-title');
+        const searchFilter = document.getElementById('search-filter');
 
-            // 1. FIX: Changed 'async fn' to 'async function'
-            async function loadContainers() {
-                try {
-                    const res = await fetch('/containers');
-                    const containers = await res.json();
-                    containerList.innerHTML = '';
+        const detailsModal = document.getElementById('details-modal');
+        const modalContent = document.getElementById('modal-content');
 
-                    containers.forEach(c => {
-                        const li = document.createElement('li');
-                        li.className = 'container-item';
-                        li.innerHTML = `<span class="status-dot"></span>${c.name}`;
-                        li.onclick = () => startLogStream(c.id, c.name, li);
-                        containerList.appendChild(li);
-                    });
-                } catch (err) {
-                    console.error("Failed loading container system list:", err);
-                }
+        let currentEventSource = null;
+        let activeParsedData = null; // Caches data parsed from the active anchor click
+        let activeRawText = "";
+        let currentTab = "fields";
+        const MAX_LOG_LINES = 2000;
+
+        async function loadContainers() {
+            try {
+                const res = await fetch('/containers');
+                const containers = await res.json();
+                containerList.innerHTML = '';
+
+                containers.forEach(c => {
+                    const li = document.createElement('li');
+                    li.className = 'container-item';
+                    li.innerHTML = `
+                        <div class="container-info">
+                            <span class="status-dot"></span>
+                            <span>${c.name}</span>
+                        </div>
+                        <span class="state-tag">${c.state}</span>
+                    `;
+                    li.onclick = () => startLogStream(c.id, c.name, li);
+                    containerList.appendChild(li);
+                });
+            } catch (err) {
+                console.error("Failed loading container list:", err);
+            }
+        }
+
+        function startLogStream(id, name, element) {
+            document.querySelectorAll('.container-item').forEach(el => el.classList.remove('active'));
+            element.classList.add('active');
+
+            containerTitle.innerText = `Streaming: ${name}`;
+            searchFilter.value = '';
+            searchFilter.disabled = false;
+            logWindow.innerHTML = '';
+            closeDetailsModal();
+
+            if (currentEventSource) {
+                currentEventSource.close();
             }
 
-            // 2. FIX: Changed 'fn' to 'function'
-            function startLogStream(id, name, element) {
-                document.querySelectorAll('.container-item').forEach(el => el.classList.remove('active'));
-                element.classList.add('active');
+            currentEventSource = new EventSource(`/logs/${id}`);
 
-                viewerHeader.innerText = `Streaming logs for: ${name}`;
-                logWindow.innerHTML = '';
+            currentEventSource.onmessage = (event) => {
+                const line = document.createElement('div');
+                line.className = 'log-line';
+                line.textContent = event.data;
 
-                if (currentEventSource) {
-                    currentEventSource.close();
+                if (event.data.startsWith('[ERROR]')) {
+                    line.classList.add('error-line');
                 }
 
-                currentEventSource = new EventSource(`/logs/${id}`);
+                // Attach the interactive operational handler
+                line.onclick = (e) => handleLineInspection(e, event.data, line);
 
-                currentEventSource.onmessage = (event) => {
-                    const line = document.createElement('div');
-                    line.className = 'log-line';
-                    line.textContent = event.data;
-                    logWindow.appendChild(line);
+                const query = searchFilter.value.toLowerCase();
+                if (query && !event.data.toLowerCase().includes(query)) {
+                    line.classList.add('hidden');
+                }
+
+                logWindow.appendChild(line);
+
+                if (logWindow.children.length > MAX_LOG_LINES) {
+                    const first = logWindow.firstChild;
+                    // If dropping a line that was currently highlighted, close the modal safety window
+                    if (first.classList.contains('selected-line')) {
+                        closeDetailsModal();
+                    }
+                    logWindow.removeChild(first);
+                }
+
+                const isNearBottom = logWindow.scrollHeight - logWindow.clientHeight - logWindow.scrollTop < 100;
+                if (isNearBottom) {
                     logWindow.scrollTop = logWindow.scrollHeight;
-                };
+                }
+            };
 
-                currentEventSource.onerror = (err) => {
-                    console.error("SSE connection snapped:", err);
-                    currentEventSource.close();
-                };
+            currentEventSource.onerror = (err) => {
+                console.error("SSE connection snapped:", err);
+                currentEventSource.close();
+            };
+        }
+
+        // 3. Line Inspection Coordinator
+        function handleLineInspection(event, rawText, element) {
+            // Prevent event from bubbling out to body click handler
+            event.stopPropagation();
+
+            // Strip out persistent highlights from other active components
+            document.querySelectorAll('.log-line').forEach(el => el.classList.remove('selected-line'));
+            element.classList.add('selected-line');
+
+            activeRawText = rawText;
+
+            // Attempt to digest the string as structural configuration parameters
+            try {
+                // If it has standard severity logging wrappers like [ERROR], isolate the JSON block
+                let cleanStr = rawText;
+                if (rawText.startsWith('[ERROR] ')) {
+                    cleanStr = rawText.replace('[ERROR] ', '');
+                }
+                activeParsedData = JSON.parse(cleanStr);
+            } catch (err) {
+                // Fallback wrapper context encapsulation for standard console string sequences
+                activeParsedData = { "type": "Raw Console Stream Output", "message": rawText };
             }
 
-            loadContainers();
-        </script>
+            renderModalContent();
+
+            // 4. Boundary-Safe Smart Geometric Alignment Engine
+            let targetTop = event.clientY + 12;
+            let targetLeft = event.clientX + 12;
+
+            // Prevent horizontal window cutoff boundaries
+            if (targetLeft + 480 > window.innerWidth) {
+                targetLeft = window.innerWidth - 500;
+            }
+            // Prevent vertical bottom clip boundaries
+            if (targetTop + 420 > window.innerHeight) {
+                targetTop = window.innerHeight - 440;
+            }
+
+            detailsModal.style.top = `${targetTop}px`;
+            detailsModal.style.left = `${targetLeft}px`;
+            detailsModal.style.display = 'flex';
+        }
+
+        // 5. Context View Swapping Logic
+        function renderModalContent() {
+            if (!activeParsedData) return;
+
+            if (currentTab === "fields") {
+                let html = '<div class="field-form">';
+                for (const [key, value] of Object.entries(activeParsedData)) {
+                    const displayValue = (typeof value === 'object' && value !== null)
+                        ? JSON.stringify(value)
+                        : value;
+                    html += `
+                        <div class="field-row">
+                            <span class="field-key">${key}</span>
+                            <span class="field-value">${displayValue}</span>
+                        </div>
+                    `;
+                }
+                html += '</div>';
+                modalContent.innerHTML = html;
+            } else {
+                // Pretty-printed structure JSON rendering sequence
+                modalContent.innerHTML = `<div class="raw-json-view">${JSON.stringify(activeParsedData, null, 4)}</div>`;
+            }
+        }
+
+        function switchModalTab(tabName) {
+            currentTab = tabName;
+            document.getElementById('tab-fields').classList.toggle('active', tabName === 'fields');
+            document.getElementById('tab-raw').classList.toggle('active', tabName === 'raw');
+            renderModalContent();
+        }
+
+        function closeDetailsModal() {
+            detailsModal.style.display = 'none';
+            document.querySelectorAll('.log-line').forEach(el => el.classList.remove('selected-line'));
+        }
+
+        // Close the inspection view card automatically if clicking anywhere outside its boundaries
+        document.body.addEventListener('click', (e) => {
+            if (!detailsModal.contains(e.target)) {
+                closeDetailsModal();
+            }
+        });
+
+        searchFilter.addEventListener('input', (e) => {
+            const query = e.target.value.toLowerCase();
+            const lines = logWindow.getElementsByClassName('log-line');
+            for (let line of lines) {
+                if (line.textContent.toLowerCase().includes(query)) {
+                    line.classList.remove('hidden');
+                } else {
+                    line.classList.add('hidden');
+                }
+            }
+        });
+
+        loadContainers();
+    </script>
 </body>
 </html>

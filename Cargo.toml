@@ -1,0 +1,17 @@
+[package]
+name = "Kestrel"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+tokio = { version = "1.0", features = ["full"] } #async runtime
+axum = "0.7" #ultra fast web server framework
+tokio-stream = "0.1" # asynchronous streaming of data
+bollard = "0.15" #Docker API client
+
+#logging in console
+tracing = "0.1"
+tracing-subscriber = "0.3"
+
+#For colorization in console
+colored = "2.1"

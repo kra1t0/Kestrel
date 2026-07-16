@@ -1,0 +1,31 @@
+services:
+  kestrel-json-app:
+    image: alpine:latest
+    container_name: kestrel-json-app
+    restart: always
+    command: >
+          sh -c "
+          counter=0;
+          while true; do
+            counter=\$((\$counter + 1));
+            echo '{\"timestamp\":\"'\$(date -u +%Y-%m-%dT%H:%M:%SZ)'\",\"level\":\"info\",\"service\":\"auth-service\",\"event_id\":'\$counter',\"message\":\"User login successful\",\"meta\":{\"ip\":\"192.168.1.99\",\"latency_ms\":14}}';
+            sleep 1.5;
+          done
+          "
+  kestrel-web-service:
+    image: alpine:latest
+    container_name: kestrel-web-service
+    restart: always
+    command: >
+          sh -c "
+          while true; do
+            echo '[INFO] HTTP GET /api/v1/users - Status 200 OK';
+            sleep 1;
+            echo '[INFO] HTTP POST /api/v1/checkout - Status 201 Created';
+            sleep 1;
+
+            # Every few iterations, deliberately throw a severe error directly to stderr
+            echo '[CRITICAL] Database connection pool exhausted! Retrying in 5s...' >&2;
+            sleep 2;
+          done
+          "

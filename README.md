@@ -15,7 +15,7 @@ Kestrel is a stateless, zero-storage Docker log viewer focused on real-time obse
 - Basic Search and Filtering Option : Case insensitive text filtering in the UI
 - Virtual Scroll Log Window : The frontend UI must be capable of handling 50000+ lines of log entries without lagging the browser window. ( Should use a loading unloading technique to only show a limited number of log entries to prevent browser crashing )
 
-### 1.3 Goot to have features.
+### 1.3 Good to have features.
 - Interactive JSON parsing : Auto formatting valid JSON entries. 
 - Live Metrics Sparklines : Stream Container CPU and Memory Percentage directly alongside the logs. or above. 
 - Stateless Alerting: A background task in Rust that scans log chunks for user - defined regex patterns ( ERROR ) and sends a POST requirest to Discord or Slack Webhooks. Maybe introducing an option to send messages to custom applications.

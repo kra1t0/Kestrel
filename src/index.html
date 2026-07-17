@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>🦅 Kestrel Dashboard</title>
+    <title>🦅 Kestrel UI</title>
     <style>
         :root {
             --bg-main: #0b0f19;
@@ -17,6 +17,11 @@
             --terminal-bg: #030712;
             --error-red: #ef4444;
             --error-bg: rgba(239, 68, 68, 0.08);
+            --warn-amber: #f59e0b;
+            --warn-bg: rgba(245, 158, 11, 0.08);
+            --info-blue: #38bdf8;
+            --info-bg: rgba(56, 189, 248, 0.06);
+            --highlight-mark: #f59e0b;
         }
 
         * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -35,73 +40,76 @@
         .state-tag { font-size: 0.7rem; text-transform: uppercase; background: rgba(16, 185, 129, 0.1); color: #10b981; padding: 2px 6px; border-radius: 4px; font-weight: 700; }
         .container-item.active .state-tag { background: rgba(255, 255, 255, 0.2); color: white; }
 
+        .log-line.warn-line { color: var(--warn-amber); background: var(--warn-bg) !important; border-left-color: var(--warn-amber); }
+        .log-line.info-line { border-left-color: var(--info-blue); background: var(--info-bg) !important; }
+        .log-line mark { background: var(--highlight-mark); color: #111827; border-radius: 3px; padding: 0 2px; }
+
         #viewer { flex: 1; display: flex; flex-direction: column; background: var(--terminal-bg); position: relative; }
-        #viewer-header { padding: 18px 24px; background: var(--bg-sidebar); border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; }
+        #viewer-header { padding: 18px 24px; background: var(--bg-sidebar); border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; gap: 16px; }
         #container-title { font-weight: 600; font-size: 1.05rem; color: #fff; }
         #search-filter { background: var(--bg-main); border: 1px solid var(--border-color); color: var(--text-light); padding: 10px 16px; border-radius: 8px; font-size: 0.85rem; width: 280px; outline: none; }
-        #search-filter:focus { border-color: var(--accent-blue); }
+        #search-filter:disabled { opacity: 0.3; }
 
-        #log-window { flex: 1; overflow-y: auto; padding: 24px; font-family: "JetBrains Mono", "Fira Code", monospace; font-size: 0.88rem; line-height: 1.6; color: #e5e7eb; }
+        /* The Scroll Container */
+        #log-window { flex: 1; overflow-y: auto; padding: 24px; font-family: "JetBrains Mono", "Fira Code", monospace; font-size: 0.88rem; line-height: 1.6; color: #e5e7eb; position: relative; }
 
-        /* Interactive Log Lines with Pointer Triggers */
-        .log-line { padding: 6px 12px; margin-bottom: 2px; border-radius: 4px; border-left: 3px solid transparent; white-space: pre-wrap; word-break: break-all; cursor: pointer; transition: background 0.1s; }
+        /* Floating "Jump to Live" action button */
+        #jump-live-btn {
+            position: absolute;
+            bottom: 24px;
+            right: 32px;
+            background: var(--accent-blue);
+            color: #fff;
+            border: none;
+            padding: 10px 18px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+            box-shadow: 0 4px 16px rgba(59, 130, 246, 0.4);
+            display: none; /* Controlled via Scroll JS */
+            align-items: center;
+            gap: 8px;
+            transition: transform 0.2s, background 0.2s;
+            z-index: 50;
+        }
+        #jump-live-btn:hover { background: #2563eb; transform: translateY(-2px); }
+
+        /* Loading Indicator at top of console for historical fetches */
+        #history-loader {
+            text-align: center;
+            padding: 12px 0;
+            color: var(--text-muted);
+            font-size: 0.8rem;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+            margin-bottom: 16px;
+        }
+        .spinner { width: 14px; height: 14px; border: 2px solid var(--text-muted); border-top-color: transparent; border-radius: 50%; animation: spin 0.6s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .log-line { padding: 6px 12px; margin-bottom: 2px; border-radius: 4px; border-left: 3px solid transparent; white-space: pre-wrap; word-break: break-all; cursor: pointer; }
         .log-line.hidden { display: none; }
         .log-line:nth-child(even) { background: rgba(255, 255, 255, 0.015); }
         .log-line:hover { background: rgba(255, 255, 255, 0.05); }
         .log-line.error-line { color: var(--error-red); background: var(--error-bg) !important; border-left-color: var(--error-red); }
+        .log-line.selected-line { background: rgba(59, 130, 246, 0.15) !important; border-left-color: var(--accent-blue) !important; }
 
-        /* Persistent Highlight Anchor State Styling */
-        .log-line.selected-line {
-            background: rgba(59, 130, 246, 0.15) !important;
-            border-left-color: var(--accent-blue) !important;
-            box-shadow: inset 0 0 8px rgba(59, 130, 246, 0.2);
-            font-weight: 500;
-        }
-
-        /* Hovering Context Modal Architecture */
-        #details-modal {
-            position: fixed;
-            z-index: 1000;
-            width: 480px;
-            max-height: 420px;
-            background: var(--bg-sidebar);
-            border: 1px solid #374151;
-            border-radius: 12px;
-            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
-            display: none; /* Controlled via JavaScript triggers */
-            flex-direction: column;
-            overflow: hidden;
-            animation: popFadeIn 0.15s cubic-bezier(0.16, 1, 0.3, 1);
-        }
-        @keyframes popFadeIn {
-            from { opacity: 0; transform: scale(0.96) translateY(4px); }
-            to { opacity: 1; transform: scale(1) translateY(0); }
-        }
-
+        #details-modal { position: fixed; z-index: 1000; width: 480px; max-height: 420px; background: var(--bg-sidebar); border: 1px solid #374151; border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6); display: none; flex-direction: column; overflow: hidden; }
         .modal-header { padding: 12px 16px; background: #1f2937; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; }
         .modal-tabs { display: flex; gap: 8px; }
-
-        /* Custom UI Tab Toggles */
-        .tab-btn { background: transparent; border: none; color: var(--text-muted); padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 0.8rem; font-weight: 600; transition: all 0.2s; }
-        .tab-btn:hover { color: #fff; background: rgba(255,255,255,0.05); }
+        .tab-btn { background: transparent; border: none; color: var(--text-muted); padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 0.8rem; font-weight: 600; }
         .tab-btn.active { color: #fff; background: var(--accent-blue); }
-
         .close-btn { background: transparent; border: none; color: var(--text-muted); cursor: pointer; font-size: 1.1rem; }
-        .close-btn:hover { color: var(--error-red); }
-
-        .modal-body { flex: 1; overflow-y: auto; padding: 16px; font-family: inherit; }
-
-        /* Clean Flexbox Matrix Form Content - Adhering Strictly to Structural Constraints */
+        .modal-body { flex: 1; overflow-y: auto; padding: 16px; }
         .field-form { display: flex; flex-direction: column; gap: 8px; }
-        .field-row { display: flex; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.04); font-size: 0.85rem; align-items: flex-start; }
-        .field-row:last-child { border-bottom: none; }
-        .field-key { color: #60a5fa; font-weight: 600; width: 110px; flex-shrink: 0; font-family: monospace; }
-        .field-value { color: #e5e7eb; word-break: break-all; font-family: monospace; }
-
-        .raw-json-view { font-family: "JetBrains Mono", monospace; font-size: 0.8rem; white-space: pre; color: #34d399; background: #030712; padding: 12px; border-radius: 6px; overflow-x: auto; }
-
-        ::-webkit-scrollbar { width: 6px; height: 6px; }
-        ::-webkit-scrollbar-thumb { background: #374151; border-radius: 3px; }
+        .field-row { display: flex; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.04); font-size: 0.85rem; }
+        .field-key { color: #60a5fa; font-weight: 600; width: 110px; flex-shrink: 0; }
+        .field-value { color: #e5e7eb; word-break: break-all; }
+        .raw-json-view { font-family: monospace; font-size: 0.8rem; white-space: pre; color: #34d399; background: #030712; padding: 12px; border-radius: 6px; }
     </style>
 </head>
 <body>
@@ -114,16 +122,30 @@
     <div id="viewer">
         <div id="viewer-header">
             <div id="container-title">Select a container to stream...</div>
-            <input type="text" id="search-filter" placeholder="Filter logs... (e.g. 'auth')" disabled>
+            <input type="text" id="search-filter" placeholder="Filter logs..." disabled>
         </div>
-        <div id="log-window"></div>
+
+        <!-- Infinite Scroll Target Area -->
+        <div id="log-window">
+            <div id="history-loader">
+                <div class="spinner"></div>
+                <span>Fetching historical traces...</span>
+            </div>
+            <!-- Log line elements populate here dynamically -->
+        </div>
+
+        <!-- Jump to Bottom Indicator -->
+        <button id="jump-live-btn" onclick="scrollToBottom(true)">
+            <span>⬇️ Jump to Live Edge</span>
+        </button>
     </div>
 
+    <!-- Details View Modal -->
     <div id="details-modal">
         <div class="modal-header">
             <div class="modal-tabs">
                 <button class="tab-btn active" id="tab-fields" onclick="switchModalTab('fields')">Field Form</button>
-                <button class="tab-btn" id="tab-raw" onclick="switchModalTab('raw')">Raw Structured JSON</button>
+                <button class="tab-btn" id="tab-raw" onclick="switchModalTab('raw')">Raw JSON</button>
             </div>
             <button class="close-btn" onclick="closeDetailsModal()">✕</button>
         </div>
@@ -135,15 +157,22 @@
         const logWindow = document.getElementById('log-window');
         const containerTitle = document.getElementById('container-title');
         const searchFilter = document.getElementById('search-filter');
+        const jumpLiveBtn = document.getElementById('jump-live-btn');
+        const historyLoader = document.getElementById('history-loader');
 
         const detailsModal = document.getElementById('details-modal');
         const modalContent = document.getElementById('modal-content');
 
         let currentEventSource = null;
-        let activeParsedData = null; // Caches data parsed from the active anchor click
+        let activeContainerId = null;
+        let isFetchingHistory = false;
+
+        // Dom limiting values
+        const MAX_DOM_LINES = 1000;
+
+        let activeParsedData = null;
         let activeRawText = "";
         let currentTab = "fields";
-        const MAX_LOG_LINES = 2000;
 
         async function loadContainers() {
             try {
@@ -170,53 +199,40 @@
         }
 
         function startLogStream(id, name, element) {
+            activeContainerId = id;
             document.querySelectorAll('.container-item').forEach(el => el.classList.remove('active'));
             element.classList.add('active');
 
             containerTitle.innerText = `Streaming: ${name}`;
             searchFilter.value = '';
             searchFilter.disabled = false;
-            logWindow.innerHTML = '';
+
+            // Clear prior states
+            // Remove everything except our history-loader element
+            const loaderHTML = historyLoader.outerHTML;
+            logWindow.innerHTML = loaderHTML;
+
             closeDetailsModal();
 
             if (currentEventSource) {
                 currentEventSource.close();
             }
 
-            currentEventSource = new EventSource(`/logs/${id}`);
+            // Always start with a modest tail of 150 lines to keep the initial load instant
+            currentEventSource = new EventSource(`/logs/${id}?tail=150`);
 
             currentEventSource.onmessage = (event) => {
-                const line = document.createElement('div');
-                line.className = 'log-line';
-                line.textContent = event.data;
-
-                if (event.data.startsWith('[ERROR]')) {
-                    line.classList.add('error-line');
+                const data = JSON.parse(event.data);
+                // Extract timestamp and message body
+                // Docker logs with 'timestamps: true' prepend 30 chars of time metadata
+                let timestamp = "";
+                let text = data;
+                if (data.length > 30) {
+                    timestamp = data.substring(0, 30).trim();
+                    text = data.substring(30);
                 }
 
-                // Attach the interactive operational handler
-                line.onclick = (e) => handleLineInspection(e, event.data, line);
-
-                const query = searchFilter.value.toLowerCase();
-                if (query && !event.data.toLowerCase().includes(query)) {
-                    line.classList.add('hidden');
-                }
-
-                logWindow.appendChild(line);
-
-                if (logWindow.children.length > MAX_LOG_LINES) {
-                    const first = logWindow.firstChild;
-                    // If dropping a line that was currently highlighted, close the modal safety window
-                    if (first.classList.contains('selected-line')) {
-                        closeDetailsModal();
-                    }
-                    logWindow.removeChild(first);
-                }
-
-                const isNearBottom = logWindow.scrollHeight - logWindow.clientHeight - logWindow.scrollTop < 100;
-                if (isNearBottom) {
-                    logWindow.scrollTop = logWindow.scrollHeight;
-                }
+                createLogLine(data.text, data.timestamp, false); // Append live lines to bottom
             };
 
             currentEventSource.onerror = (err) => {
@@ -224,42 +240,171 @@
                 currentEventSource.close();
             };
         }
+        function escapeHtml(str) {
+            return str.replace(/[&<>"']/g, ch => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[ch]));
+        }
+        function escapeRegex(str) {
+            return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }
+        function renderHighlighted(text, query) {
+            const escaped = escapeHtml(text);
+            if (!query) return escaped;
+            const pattern = new RegExp(escapeRegex(query), 'gi');
+            return escaped.replace(pattern, (m) => `<mark>${m}</mark>`);
+        }
 
-        // 3. Line Inspection Coordinator
+
+        // Standard Utility for generating line templates
+        function createLogLine(text, timestamp, prepend = false) {
+            const line = document.createElement('div');
+            line.className = 'log-line';
+
+            line.dataset.rawText = text;
+            line.innerHTML = renderHighlighted(text, searchFilter.value);
+
+            if (timestamp) {
+                line.setAttribute('data-timestamp', timestamp);
+            }
+
+            // Severity detection: scan the actual text, not just the stderr [ERROR] prefix,
+            // so app-level "ERROR"/"WARN" strings in stdout get colored too.
+            const lower = text.toLowerCase();
+            if (text.startsWith('[ERROR]') || lower.includes('error') || lower.includes('fatal') || lower.includes('panic')) {
+                line.classList.add('error-line');
+            } else if (lower.includes('warn')) {
+                line.classList.add('warn-line');
+            } else if (lower.includes('info')) {
+                line.classList.add('info-line');
+            }
+
+            line.onclick = (e) => handleLineInspection(e, text, line);
+
+            const query = searchFilter.value.toLowerCase();
+            if (query && !text.toLowerCase().includes(query)) {
+                line.classList.add('hidden');
+            }
+
+            if (prepend) {
+                logWindow.insertBefore(line, logWindow.children[1]);
+                // while (logWindow.children.length > MAX_DOM_LINES) {
+                //     logWindow.removeChild(logWindow.lastChild);
+                // }
+            } else {
+                logWindow.appendChild(line);
+                if(logWindow.children.length > MAX_DOM_LINES){
+                  logWindow.removeChild(logWindow.children[1]);
+                }
+                autoScrollCheck();
+            }
+        }
+
+        // 3. Dynamic Scroll Listener: Detects scroll up (Infinite History) or scroll down (Live edge hide)
+        logWindow.addEventListener('scroll', () => {
+            const isNearBottom = logWindow.scrollHeight - logWindow.clientHeight - logWindow.scrollTop < 120;
+
+            // Show or hide "Jump to Live" action button
+            if (isNearBottom) {
+                jumpLiveBtn.style.display = 'none';
+            } else {
+                jumpLiveBtn.style.display = 'flex';
+            }
+
+            // Trigger Infinite Scroll Backtrack when hitting absolute top
+            if (logWindow.scrollTop <= 5 && !isFetchingHistory && activeContainerId) {
+                fetchHistoricalWindow();
+            }
+        });
+
+        // 4. Fetch Historical logs before our oldest visible node
+        // 4. Fetch Historical logs before our oldest visible node
+        async function fetchHistoricalWindow() {
+            // Locate the oldest rendered line (at index 1, index 0 is the loader div)
+            const oldestLine = logWindow.children[1];
+            if (!oldestLine) return;
+
+            const targetTimestamp = oldestLine.getAttribute('data-timestamp');
+            if (!targetTimestamp) return; // Can't fetch relative history without timestamp anchor
+
+            isFetchingHistory = true;
+            document.getElementById('history-loader').style.display = 'flex';
+
+            // Cache current scroll dimensions to prevent screen jump afterward
+            const oldScrollHeight = logWindow.scrollHeight;
+
+            // Build a set of timestamps already rendered in the DOM to deduplicate sub-second overlaps
+            const existingTimestamps = new Set(
+                Array.from(logWindow.querySelectorAll('.log-line')).map(el => el.getAttribute('data-timestamp'))
+            );
+
+            try {
+                // REST single-shot pull
+                const response = await fetch(`/logs/${activeContainerId}/historical?until=${encodeURIComponent(targetTimestamp)}&limit=100`);
+                const historicalLogs = await response.json();
+
+                if (historicalLogs && historicalLogs.length > 0) {
+                    // Historical elements arrive newest first. Loop backwards to prepend correctly.
+                    for (let i = historicalLogs.length - 1; i >= 0; i--) {
+                        const log = historicalLogs[i];
+
+                        // Skip duplicates if the nanosecond timestamp matches an existing node
+                        if (existingTimestamps.has(log.timestamp)) {
+                            continue;
+                        }
+
+                        createLogLine(log.text, log.timestamp, true); // True means Prepend
+                    }
+
+                    // Geometric adjustment: Keep user fixed on exactly the same lines they were reading!
+                    logWindow.scrollTop = logWindow.scrollHeight - oldScrollHeight;
+                }
+            } catch (err) {
+                console.error("Failed pulling backend log history window:", err);
+            } finally {
+                isFetchingHistory = false;
+                document.getElementById('history-loader').style.display = 'none';
+            }
+        }
+
+        function scrollToBottom(force = false) {
+            if (force) {
+                logWindow.scrollTop = logWindow.scrollHeight;
+            }
+        }
+
+        function autoScrollCheck() {
+            const isNearBottom = logWindow.scrollHeight - logWindow.clientHeight - logWindow.scrollTop < 120;
+            if (isNearBottom) {
+                scrollToBottom(true);
+            }
+        }
+
         function handleLineInspection(event, rawText, element) {
-            // Prevent event from bubbling out to body click handler
             event.stopPropagation();
-
-            // Strip out persistent highlights from other active components
             document.querySelectorAll('.log-line').forEach(el => el.classList.remove('selected-line'));
             element.classList.add('selected-line');
 
             activeRawText = rawText;
 
-            // Attempt to digest the string as structural configuration parameters
             try {
-                // If it has standard severity logging wrappers like [ERROR], isolate the JSON block
                 let cleanStr = rawText;
                 if (rawText.startsWith('[ERROR] ')) {
                     cleanStr = rawText.replace('[ERROR] ', '');
                 }
                 activeParsedData = JSON.parse(cleanStr);
             } catch (err) {
-                // Fallback wrapper context encapsulation for standard console string sequences
                 activeParsedData = { "type": "Raw Console Stream Output", "message": rawText };
             }
 
             renderModalContent();
 
-            // 4. Boundary-Safe Smart Geometric Alignment Engine
             let targetTop = event.clientY + 12;
             let targetLeft = event.clientX + 12;
 
-            // Prevent horizontal window cutoff boundaries
             if (targetLeft + 480 > window.innerWidth) {
                 targetLeft = window.innerWidth - 500;
             }
-            // Prevent vertical bottom clip boundaries
             if (targetTop + 420 > window.innerHeight) {
                 targetTop = window.innerHeight - 440;
             }
@@ -269,7 +414,6 @@
             detailsModal.style.display = 'flex';
         }
 
-        // 5. Context View Swapping Logic
         function renderModalContent() {
             if (!activeParsedData) return;
 
@@ -289,7 +433,6 @@
                 html += '</div>';
                 modalContent.innerHTML = html;
             } else {
-                // Pretty-printed structure JSON rendering sequence
                 modalContent.innerHTML = `<div class="raw-json-view">${JSON.stringify(activeParsedData, null, 4)}</div>`;
             }
         }
@@ -306,7 +449,6 @@
             document.querySelectorAll('.log-line').forEach(el => el.classList.remove('selected-line'));
         }
 
-        // Close the inspection view card automatically if clicking anywhere outside its boundaries
         document.body.addEventListener('click', (e) => {
             if (!detailsModal.contains(e.target)) {
                 closeDetailsModal();
@@ -314,14 +456,14 @@
         });
 
         searchFilter.addEventListener('input', (e) => {
-            const query = e.target.value.toLowerCase();
+            const query = e.target.value;
+            const lowerQuery = query.toLowerCase();
             const lines = logWindow.getElementsByClassName('log-line');
             for (let line of lines) {
-                if (line.textContent.toLowerCase().includes(query)) {
-                    line.classList.remove('hidden');
-                } else {
-                    line.classList.add('hidden');
-                }
+                const rawText = line.dataset.rawText || line.textContent;
+                const matches = query === '' || rawText.toLowerCase().includes(lowerQuery);
+                line.classList.toggle('hidden', !matches);
+                line.innerHTML = renderHighlighted(rawText, query);
             }
         });
 

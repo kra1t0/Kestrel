@@ -1,331 +1,728 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>🦅 Kestrel Dashboard</title>
-    <style>
-        :root {
-            --bg-main: #0b0f19;
-            --bg-sidebar: #111827;
-            --bg-card: #1f2937;
-            --bg-card-hover: #374151;
-            --accent-blue: #3b82f6;
-            --border-color: #1f2937;
-            --text-muted: #9ca3af;
-            --text-light: #f3f4f6;
-            --terminal-bg: #030712;
-            --error-red: #ef4444;
-            --error-bg: rgba(239, 68, 68, 0.08);
-        }
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>🦅 Kestrel Dashboard</title>
+        <style>
+            :root {
+                --bg-main: #0b0f19;
+                --bg-sidebar: #111827;
+                --bg-card: #1f2937;
+                --bg-card-hover: #374151;
+                --accent-blue: #3b82f6;
+                --border-color: #1f2937;
+                --text-muted: #9ca3af;
+                --text-light: #f3f4f6;
+                --terminal-bg: #030712;
+                --error-red: #ef4444;
+                --error-bg: rgba(239, 68, 68, 0.08);
+            }
 
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; height: 100vh; background: var(--bg-main); color: var(--text-light); overflow: hidden; }
+            * {
+                box-sizing: border-box;
+                margin: 0;
+                padding: 0;
+            }
+            body {
+                font-family:
+                    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+                    sans-serif;
+                display: flex;
+                height: 100vh;
+                background: var(--bg-main);
+                color: var(--text-light);
+                overflow: hidden;
+            }
 
-        #sidebar { width: 320px; background: var(--bg-sidebar); border-right: 1px solid var(--border-color); display: flex; flex-direction: column; }
-        #sidebar-header { padding: 24px; font-weight: 800; font-size: 1.4rem; border-bottom: 1px solid var(--border-color); color: #fff; letter-spacing: -0.05em; }
-        #container-list { flex: 1; overflow-y: auto; padding: 16px; list-style: none; }
+            #sidebar {
+                width: 320px;
+                background: var(--bg-sidebar);
+                border-right: 1px solid var(--border-color);
+                display: flex;
+                flex-direction: column;
+            }
+            #sidebar-header {
+                padding: 24px;
+                font-weight: 800;
+                font-size: 1.4rem;
+                border-bottom: 1px solid var(--border-color);
+                color: #fff;
+                letter-spacing: -0.05em;
+            }
+            #container-list {
+                flex: 1;
+                overflow-y: auto;
+                padding: 16px;
+                list-style: none;
+            }
 
-        .container-item { padding: 14px 16px; margin-bottom: 10px; border-radius: 8px; cursor: pointer; background: rgba(255, 255, 255, 0.02); border: 1px solid var(--border-color); transition: all 0.2s; display: flex; align-items: center; justify-content: space-between; }
-        .container-item:hover { background: var(--bg-card-hover); border-color: #4b5563; }
-        .container-item.active { background: var(--accent-blue); border-color: #60a5fa; color: white; box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3); }
+            .container-item {
+                padding: 14px 16px;
+                margin-bottom: 10px;
+                border-radius: 8px;
+                cursor: pointer;
+                background: rgba(255, 255, 255, 0.02);
+                border: 1px solid var(--border-color);
+                transition: all 0.2s;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+            }
+            .container-item:hover {
+                background: var(--bg-card-hover);
+                border-color: #4b5563;
+            }
+            .container-item.active {
+                background: var(--accent-blue);
+                border-color: #60a5fa;
+                color: white;
+                box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+            }
 
-        .container-info { display: flex; align-items: center; gap: 10px; }
-        .status-dot { width: 8px; height: 8px; background: #10b981; border-radius: 50%; display: inline-block; box-shadow: 0 0 8px #10b981; }
-        .state-tag { font-size: 0.7rem; text-transform: uppercase; background: rgba(16, 185, 129, 0.1); color: #10b981; padding: 2px 6px; border-radius: 4px; font-weight: 700; }
-        .container-item.active .state-tag { background: rgba(255, 255, 255, 0.2); color: white; }
+            .container-info {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+            }
+            .status-dot {
+                width: 8px;
+                height: 8px;
+                background: #10b981;
+                border-radius: 50%;
+                display: inline-block;
+                box-shadow: 0 0 8px #10b981;
+            }
+            .state-tag {
+                font-size: 0.7rem;
+                text-transform: uppercase;
+                background: rgba(16, 185, 129, 0.1);
+                color: #10b981;
+                padding: 2px 6px;
+                border-radius: 4px;
+                font-weight: 700;
+            }
+            .container-item.active .state-tag {
+                background: rgba(255, 255, 255, 0.2);
+                color: white;
+            }
 
-        #viewer { flex: 1; display: flex; flex-direction: column; background: var(--terminal-bg); position: relative; }
-        #viewer-header { padding: 18px 24px; background: var(--bg-sidebar); border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; }
-        #container-title { font-weight: 600; font-size: 1.05rem; color: #fff; }
-        #search-filter { background: var(--bg-main); border: 1px solid var(--border-color); color: var(--text-light); padding: 10px 16px; border-radius: 8px; font-size: 0.85rem; width: 280px; outline: none; }
-        #search-filter:focus { border-color: var(--accent-blue); }
+            #viewer {
+                flex: 1;
+                display: flex;
+                flex-direction: column;
+                background: var(--terminal-bg);
+                position: relative;
+            }
+            #viewer-header {
+                padding: 18px 24px;
+                background: var(--bg-sidebar);
+                border-bottom: 1px solid var(--border-color);
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+            }
+            #container-title {
+                font-weight: 600;
+                font-size: 1.05rem;
+                color: #fff;
+            }
+            #search-filter {
+                background: var(--bg-main);
+                border: 1px solid var(--border-color);
+                color: var(--text-light);
+                padding: 10px 16px;
+                border-radius: 8px;
+                font-size: 0.85rem;
+                width: 280px;
+                outline: none;
+            }
+            #search-filter:focus {
+                border-color: var(--accent-blue);
+            }
 
-        #log-window { flex: 1; overflow-y: auto; padding: 24px; font-family: "JetBrains Mono", "Fira Code", monospace; font-size: 0.88rem; line-height: 1.6; color: #e5e7eb; }
+            /* Virtual Viewport Box Alignment Configuration */
+            #log-window {
+                flex: 1;
+                overflow-y: auto;
+                padding: 24px;
+                font-family: "JetBrains Mono", "Fira Code", monospace;
+                font-size: 0.88rem;
+                line-height: 1.6;
+                color: #e5e7eb;
+                position: relative;
+            }
 
-        /* Interactive Log Lines with Pointer Triggers */
-        .log-line { padding: 6px 12px; margin-bottom: 2px; border-radius: 4px; border-left: 3px solid transparent; white-space: pre-wrap; word-break: break-all; cursor: pointer; transition: background 0.1s; }
-        .log-line.hidden { display: none; }
-        .log-line:nth-child(even) { background: rgba(255, 255, 255, 0.015); }
-        .log-line:hover { background: rgba(255, 255, 255, 0.05); }
-        .log-line.error-line { color: var(--error-red); background: var(--error-bg) !important; border-left-color: var(--error-red); }
+            /* High-Performance Rendering Scaffolding Tracks */
+            #virtual-canvas {
+                position: relative;
+                width: 100%;
+            }
+            #virtual-content {
+                position: absolute;
+                top: 0;
+                left: 0;
+                right: 0;
+                width: 100%;
+            }
 
-        /* Persistent Highlight Anchor State Styling */
-        .log-line.selected-line {
-            background: rgba(59, 130, 246, 0.15) !important;
-            border-left-color: var(--accent-blue) !important;
-            box-shadow: inset 0 0 8px rgba(59, 130, 246, 0.2);
-            font-weight: 500;
-        }
+            /* Interactive Log Lines with Pointer Triggers */
+            .log-line {
+                display: flex;
+                align-items: flex-start;
+                padding: 2px 12px;
+                margin-bottom: 2px;
+                border-radius: 4px;
+                border-left: 3px solid transparent;
+                white-space: pre-wrap;
+                word-break: break-all;
+                cursor: pointer;
+                transition: background 0.1s;
+            }
+            .log-line:nth-child(even) {
+                background: rgba(255, 255, 255, 0.015);
+            }
+            .log-line:hover {
+                background: rgba(255, 255, 255, 0.05);
+            }
+            .log-line.error-line {
+                color: var(--error-red);
+                background: var(--error-bg) !important;
+                border-left-color: var(--error-red);
+            }
 
-        /* Hovering Context Modal Architecture */
-        #details-modal {
-            position: fixed;
-            z-index: 1000;
-            width: 480px;
-            max-height: 420px;
-            background: var(--bg-sidebar);
-            border: 1px solid #374151;
-            border-radius: 12px;
-            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
-            display: none; /* Controlled via JavaScript triggers */
-            flex-direction: column;
-            overflow: hidden;
-            animation: popFadeIn 0.15s cubic-bezier(0.16, 1, 0.3, 1);
-        }
-        @keyframes popFadeIn {
-            from { opacity: 0; transform: scale(0.96) translateY(4px); }
-            to { opacity: 1; transform: scale(1) translateY(0); }
-        }
+            /* Muted Human Readable Timestamp Column Style */
+            .log-timestamp {
+                color: #6b7280;
+                margin-right: 12px;
+                font-size: 0.8rem;
+                user-select: none;
+                flex-shrink: 0;
+                font-family: monospace;
+            }
 
-        .modal-header { padding: 12px 16px; background: #1f2937; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; }
-        .modal-tabs { display: flex; gap: 8px; }
+            /* Persistent Highlight Anchor State Styling */
+            .log-line.selected-line {
+                background: rgba(59, 130, 246, 0.15) !important;
+                border-left-color: var(--accent-blue) !important;
+                box-shadow: inset 0 0 8px rgba(59, 130, 246, 0.2);
+                font-weight: 500;
+            }
 
-        /* Custom UI Tab Toggles */
-        .tab-btn { background: transparent; border: none; color: var(--text-muted); padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 0.8rem; font-weight: 600; transition: all 0.2s; }
-        .tab-btn:hover { color: #fff; background: rgba(255,255,255,0.05); }
-        .tab-btn.active { color: #fff; background: var(--accent-blue); }
+            /* Hovering Context Modal Architecture */
+            #details-modal {
+                position: fixed;
+                z-index: 1000;
+                width: 480px;
+                max-height: 420px;
+                background: var(--bg-sidebar);
+                border: 1px solid #374151;
+                border-radius: 12px;
+                box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+                display: none;
+                flex-direction: column;
+                overflow: hidden;
+                animation: popFadeIn 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+            }
+            @keyframes popFadeIn {
+                from {
+                    opacity: 0;
+                    transform: scale(0.96) translateY(4px);
+                }
+                to {
+                    opacity: 1;
+                    transform: scale(1) translateY(0);
+                }
+            }
 
-        .close-btn { background: transparent; border: none; color: var(--text-muted); cursor: pointer; font-size: 1.1rem; }
-        .close-btn:hover { color: var(--error-red); }
+            .modal-header {
+                padding: 12px 16px;
+                background: #1f2937;
+                border-bottom: 1px solid var(--border-color);
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+            }
+            .modal-tabs {
+                display: flex;
+                gap: 8px;
+            }
 
-        .modal-body { flex: 1; overflow-y: auto; padding: 16px; font-family: inherit; }
+            /* Custom UI Tab Toggles */
+            .tab-btn {
+                background: transparent;
+                border: none;
+                color: var(--text-muted);
+                padding: 6px 12px;
+                border-radius: 6px;
+                cursor: pointer;
+                font-size: 0.8rem;
+                font-weight: 600;
+                transition: all 0.2s;
+            }
+            .tab-btn:hover {
+                color: #fff;
+                background: rgba(255, 255, 255, 0.05);
+            }
+            .tab-btn.active {
+                color: #fff;
+                background: var(--accent-blue);
+            }
 
-        /* Clean Flexbox Matrix Form Content - Adhering Strictly to Structural Constraints */
-        .field-form { display: flex; flex-direction: column; gap: 8px; }
-        .field-row { display: flex; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.04); font-size: 0.85rem; align-items: flex-start; }
-        .field-row:last-child { border-bottom: none; }
-        .field-key { color: #60a5fa; font-weight: 600; width: 110px; flex-shrink: 0; font-family: monospace; }
-        .field-value { color: #e5e7eb; word-break: break-all; font-family: monospace; }
+            .close-btn {
+                background: transparent;
+                border: none;
+                color: var(--text-muted);
+                cursor: pointer;
+                font-size: 1.1rem;
+            }
+            .close-btn:hover {
+                color: var(--error-red);
+            }
 
-        .raw-json-view { font-family: "JetBrains Mono", monospace; font-size: 0.8rem; white-space: pre; color: #34d399; background: #030712; padding: 12px; border-radius: 6px; overflow-x: auto; }
+            .modal-body {
+                flex: 1;
+                overflow-y: auto;
+                padding: 16px;
+                font-family: inherit;
+            }
 
-        ::-webkit-scrollbar { width: 6px; height: 6px; }
-        ::-webkit-scrollbar-thumb { background: #374151; border-radius: 3px; }
-    </style>
-</head>
-<body>
+            /* Clean Flexbox Matrix Form Content */
+            .field-form {
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+            }
+            .field-row {
+                display: flex;
+                padding: 8px 0;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+                font-size: 0.85rem;
+                align-items: flex-start;
+            }
+            .field-row:last-child {
+                border-bottom: none;
+            }
+            .field-key {
+                color: #60a5fa;
+                font-weight: 600;
+                width: 110px;
+                flex-shrink: 0;
+                font-family: monospace;
+            }
+            .field-value {
+                color: #e5e7eb;
+                word-break: break-all;
+                font-family: monospace;
+            }
 
-    <div id="sidebar">
-        <div id="sidebar-header">🦅 Kestrel</div>
-        <ul id="container-list"></ul>
-    </div>
+            .raw-json-view {
+                font-family: "JetBrains Mono", monospace;
+                font-size: 0.8rem;
+                white-space: pre;
+                color: #34d399;
+                background: #030712;
+                padding: 12px;
+                border-radius: 6px;
+                overflow-x: auto;
+            }
 
-    <div id="viewer">
-        <div id="viewer-header">
-            <div id="container-title">Select a container to stream...</div>
-            <input type="text" id="search-filter" placeholder="Filter logs... (e.g. 'auth')" disabled>
+            ::-webkit-scrollbar {
+                width: 6px;
+                height: 6px;
+            }
+            ::-webkit-scrollbar-thumb {
+                background: #374151;
+                border-radius: 3px;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="sidebar">
+            <div id="sidebar-header">🦅 Kestrel</div>
+            <ul id="container-list"></ul>
         </div>
-        <div id="log-window"></div>
-    </div>
 
-    <div id="details-modal">
-        <div class="modal-header">
-            <div class="modal-tabs">
-                <button class="tab-btn active" id="tab-fields" onclick="switchModalTab('fields')">Field Form</button>
-                <button class="tab-btn" id="tab-raw" onclick="switchModalTab('raw')">Raw Structured JSON</button>
+        <div id="viewer">
+            <div id="viewer-header">
+                <div id="container-title">Select a container to stream...</div>
+                <input
+                    type="text"
+                    id="search-filter"
+                    placeholder="Filter logs... (e.g. 'auth')"
+                    disabled
+                />
             </div>
-            <button class="close-btn" onclick="closeDetailsModal()">✕</button>
+            <div id="log-window">
+                <div id="virtual-canvas">
+                    <div id="virtual-content"></div>
+                </div>
+            </div>
         </div>
-        <div class="modal-body" id="modal-content"></div>
-    </div>
 
-    <script>
-        const containerList = document.getElementById('container-list');
-        const logWindow = document.getElementById('log-window');
-        const containerTitle = document.getElementById('container-title');
-        const searchFilter = document.getElementById('search-filter');
+        <div id="details-modal">
+            <div class="modal-header">
+                <div class="modal-tabs">
+                    <button
+                        class="tab-btn active"
+                        id="tab-fields"
+                        onclick="switchModalTab('fields')"
+                    >
+                        Field Form
+                    </button>
+                    <button
+                        class="tab-btn"
+                        id="tab-raw"
+                        onclick="switchModalTab('raw')"
+                    >
+                        Raw Structured JSON
+                    </button>
+                </div>
+                <button class="close-btn" onclick="closeDetailsModal()">
+                    ✕
+                </button>
+            </div>
+            <div class="modal-body" id="modal-content"></div>
+        </div>
 
-        const detailsModal = document.getElementById('details-modal');
-        const modalContent = document.getElementById('modal-content');
+        <script>
+            const containerList = document.getElementById("container-list");
+            const logWindow = document.getElementById("log-window");
+            const virtualCanvas = document.getElementById("virtual-canvas");
+            const virtualContent = document.getElementById("virtual-content");
+            const containerTitle = document.getElementById("container-title");
+            const searchFilter = document.getElementById("search-filter");
 
-        let currentEventSource = null;
-        let activeParsedData = null; // Caches data parsed from the active anchor click
-        let activeRawText = "";
-        let currentTab = "fields";
-        const MAX_LOG_LINES = 2000;
+            const detailsModal = document.getElementById("details-modal");
+            const modalContent = document.getElementById("modal-content");
 
-        async function loadContainers() {
-            try {
-                const res = await fetch('/containers');
-                const containers = await res.json();
-                containerList.innerHTML = '';
+            let currentEventSource = null;
+            let currentContainerId = null;
+            let activeParsedData = null;
+            let activeRawText = "";
+            let currentTab = "fields";
 
-                containers.forEach(c => {
-                    const li = document.createElement('li');
-                    li.className = 'container-item';
-                    li.innerHTML = `
+            // --- CORE APPLICATION MEMORY STATE ---
+            let logBuffer = [];
+            let oldestTimestamp = null;
+            let newestTimestamp = null;
+            let isAutoScrollEnabled = true;
+            let isFetchingHistory = false;
+            let searchQuery = "";
+
+            const ROW_HEIGHT = 26; // Calculated estimation matching line height paddings
+
+            async function loadContainers() {
+                try {
+                    const res = await fetch("/containers");
+                    const containers = await res.json();
+                    containerList.innerHTML = "";
+
+                    containers.forEach((c) => {
+                        const li = document.createElement("li");
+                        li.className = "container-item";
+                        li.innerHTML = `
                         <div class="container-info">
                             <span class="status-dot"></span>
                             <span>${c.name}</span>
                         </div>
                         <span class="state-tag">${c.state}</span>
                     `;
-                    li.onclick = () => startLogStream(c.id, c.name, li);
-                    containerList.appendChild(li);
-                });
-            } catch (err) {
-                console.error("Failed loading container list:", err);
-            }
-        }
-
-        function startLogStream(id, name, element) {
-            document.querySelectorAll('.container-item').forEach(el => el.classList.remove('active'));
-            element.classList.add('active');
-
-            containerTitle.innerText = `Streaming: ${name}`;
-            searchFilter.value = '';
-            searchFilter.disabled = false;
-            logWindow.innerHTML = '';
-            closeDetailsModal();
-
-            if (currentEventSource) {
-                currentEventSource.close();
+                        li.onclick = () => startLogStream(c.id, c.name, li);
+                        containerList.appendChild(li);
+                    });
+                } catch (err) {
+                    console.error("Failed loading container list:", err);
+                }
             }
 
-            currentEventSource = new EventSource(`/logs/${id}`);
+            function parseDockerLine(rawText) {
+                let isError = false;
+                let cleanText = rawText;
 
-            currentEventSource.onmessage = (event) => {
-                const line = document.createElement('div');
-                line.className = 'log-line';
-                line.textContent = event.data;
-
-                if (event.data.startsWith('[ERROR]')) {
-                    line.classList.add('error-line');
+                if (cleanText.startsWith("[ERROR] ")) {
+                    isError = true;
+                    cleanText = cleanText.replace("[ERROR] ", "");
                 }
 
-                // Attach the interactive operational handler
-                line.onclick = (e) => handleLineInspection(e, event.data, line);
+                const spaceIndex = cleanText.indexOf(" ");
+                if (spaceIndex !== -1) {
+                    const timestamp = cleanText.substring(0, spaceIndex);
+                    const message = cleanText.substring(spaceIndex + 1);
 
-                const query = searchFilter.value.toLowerCase();
-                if (query && !event.data.toLowerCase().includes(query)) {
-                    line.classList.add('hidden');
-                }
-
-                logWindow.appendChild(line);
-
-                if (logWindow.children.length > MAX_LOG_LINES) {
-                    const first = logWindow.firstChild;
-                    // If dropping a line that was currently highlighted, close the modal safety window
-                    if (first.classList.contains('selected-line')) {
-                        closeDetailsModal();
+                    if (timestamp.includes("T") && timestamp.endsWith("Z")) {
+                        return { timestamp, message, isError };
                     }
-                    logWindow.removeChild(first);
                 }
-
-                const isNearBottom = logWindow.scrollHeight - logWindow.clientHeight - logWindow.scrollTop < 100;
-                if (isNearBottom) {
-                    logWindow.scrollTop = logWindow.scrollHeight;
-                }
-            };
-
-            currentEventSource.onerror = (err) => {
-                console.error("SSE connection snapped:", err);
-                currentEventSource.close();
-            };
-        }
-
-        // 3. Line Inspection Coordinator
-        function handleLineInspection(event, rawText, element) {
-            // Prevent event from bubbling out to body click handler
-            event.stopPropagation();
-
-            // Strip out persistent highlights from other active components
-            document.querySelectorAll('.log-line').forEach(el => el.classList.remove('selected-line'));
-            element.classList.add('selected-line');
-
-            activeRawText = rawText;
-
-            // Attempt to digest the string as structural configuration parameters
-            try {
-                // If it has standard severity logging wrappers like [ERROR], isolate the JSON block
-                let cleanStr = rawText;
-                if (rawText.startsWith('[ERROR] ')) {
-                    cleanStr = rawText.replace('[ERROR] ', '');
-                }
-                activeParsedData = JSON.parse(cleanStr);
-            } catch (err) {
-                // Fallback wrapper context encapsulation for standard console string sequences
-                activeParsedData = { "type": "Raw Console Stream Output", "message": rawText };
+                return {
+                    timestamp: new Date().toISOString(),
+                    message: cleanText,
+                    isError,
+                };
             }
 
-            renderModalContent();
-
-            // 4. Boundary-Safe Smart Geometric Alignment Engine
-            let targetTop = event.clientY + 12;
-            let targetLeft = event.clientX + 12;
-
-            // Prevent horizontal window cutoff boundaries
-            if (targetLeft + 480 > window.innerWidth) {
-                targetLeft = window.innerWidth - 500;
-            }
-            // Prevent vertical bottom clip boundaries
-            if (targetTop + 420 > window.innerHeight) {
-                targetTop = window.innerHeight - 440;
+            function getFilteredLogs() {
+                if (!searchQuery) return logBuffer;
+                return logBuffer.filter((entry) =>
+                    entry.message.toLowerCase().includes(searchQuery),
+                );
             }
 
-            detailsModal.style.top = `${targetTop}px`;
-            detailsModal.style.left = `${targetLeft}px`;
-            detailsModal.style.display = 'flex';
-        }
+            function renderVirtualLogs() {
+                const displayedLogs = getFilteredLogs();
+                const totalLines = displayedLogs.length;
 
-        // 5. Context View Swapping Logic
-        function renderModalContent() {
-            if (!activeParsedData) return;
+                virtualCanvas.style.height = `${totalLines * ROW_HEIGHT}px`;
 
-            if (currentTab === "fields") {
-                let html = '<div class="field-form">';
-                for (const [key, value] of Object.entries(activeParsedData)) {
-                    const displayValue = (typeof value === 'object' && value !== null)
-                        ? JSON.stringify(value)
-                        : value;
+                const scrollTop = logWindow.scrollTop;
+                const viewportHeight = logWindow.clientHeight;
+
+                let startIndex = Math.floor(scrollTop / ROW_HEIGHT) - 5;
+                let endIndex =
+                    Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + 5;
+
+                if (startIndex < 0) startIndex = 0;
+                if (endIndex > totalLines) endIndex = totalLines;
+
+                virtualContent.style.transform = `translateY(${startIndex * ROW_HEIGHT}px)`;
+
+                let html = "";
+                for (let i = startIndex; i < endIndex; i++) {
+                    const entry = displayedLogs[i];
+
+                    let displayTime = entry.timestamp;
+                    if (displayTime && displayTime.includes("T")) {
+                        displayTime = displayTime.substring(11, 23);
+                    }
+
+                    let rowClass = "log-line";
+                    if (entry.isError) rowClass += " error-line";
+
                     html += `
+                    <div class="${rowClass}" onclick="handleVirtualLineClick(event, ${i})">
+                        <span class="log-timestamp">[${displayTime}]</span><span>${escapeHtml(entry.message)}</span>
+                    </div>
+                `;
+                }
+                virtualContent.innerHTML = html;
+            }
+
+            function escapeHtml(text) {
+                return text
+                    .replace(/&/g, "&amp;")
+                    .replace(/</g, "&lt;")
+                    .replace(/>/g, "&gt;");
+            }
+
+            function handleVirtualLineClick(event, visibleIndex) {
+                const displayedLogs = getFilteredLogs();
+                const entry = displayedLogs[visibleIndex];
+                if (!entry) return;
+
+                document
+                    .querySelectorAll(".log-line")
+                    .forEach((el) => el.classList.remove("selected-line"));
+                event.currentTarget.classList.add("selected-line");
+
+                handleLineInspection(event, entry.message, event.currentTarget);
+            }
+
+            function startLogStream(id, name, element) {
+                document
+                    .querySelectorAll(".container-item")
+                    .forEach((el) => el.classList.remove("active"));
+                element.classList.add("active");
+
+                containerTitle.innerText = `Streaming: ${name}`;
+                searchFilter.value = "";
+                searchQuery = "";
+                searchFilter.disabled = false;
+                virtualContent.innerHTML = "";
+                virtualCanvas.style.height = "0px";
+                closeDetailsModal();
+
+                currentContainerId = id;
+                logBuffer = [];
+                oldestTimestamp = null;
+                newestTimestamp = null;
+                isAutoScrollEnabled = true;
+
+                if (currentEventSource) {
+                    currentEventSource.close();
+                }
+
+                currentEventSource = new EventSource(`/logs/${id}`);
+
+                currentEventSource.onmessage = (event) => {
+                    const logEntry = parseDockerLine(event.data);
+
+                    if (!oldestTimestamp) oldestTimestamp = logEntry.timestamp;
+                    newestTimestamp = logEntry.timestamp;
+
+                    logBuffer.push(logEntry);
+
+                    // Safe sliding layout memory threshold
+                    if (logBuffer.length > 60000) {
+                        logBuffer.shift();
+                        if (logBuffer[0])
+                            oldestTimestamp = logBuffer[0].timestamp;
+                    }
+
+                    renderVirtualLogs();
+
+                    if (isAutoScrollEnabled) {
+                        logWindow.scrollTop = logWindow.scrollHeight;
+                    }
+                };
+
+                currentEventSource.onerror = (err) => {
+                    console.error("SSE connection snapped:", err);
+                    currentEventSource.close();
+                };
+            }
+
+            function handleLineInspection(event, rawText, element) {
+                event.stopPropagation();
+                activeRawText = rawText;
+
+                try {
+                    let cleanStr = rawText;
+                    if (rawText.startsWith("[ERROR] ")) {
+                        cleanStr = rawText.replace("[ERROR] ", "");
+                    }
+                    activeParsedData = JSON.parse(cleanStr);
+                } catch (err) {
+                    activeParsedData = {
+                        type: "Raw Console Stream Output",
+                        message: rawText,
+                    };
+                }
+
+                renderModalContent();
+
+                let targetTop = event.clientY + 12;
+                let targetLeft = event.clientX + 12;
+
+                if (targetLeft + 480 > window.innerWidth) {
+                    targetLeft = window.innerWidth - 500;
+                }
+                if (targetTop + 420 > window.innerHeight) {
+                    targetTop = window.innerHeight - 440;
+                }
+
+                detailsModal.style.top = `${targetTop}px`;
+                detailsModal.style.left = `${targetLeft}px`;
+                detailsModal.style.display = "flex";
+            }
+
+            function renderModalContent() {
+                if (!activeParsedData) return;
+
+                if (currentTab === "fields") {
+                    let html = '<div class="field-form">';
+                    for (const [key, value] of Object.entries(
+                        activeParsedData,
+                    )) {
+                        const displayValue =
+                            typeof value === "object" && value !== null
+                                ? JSON.stringify(value)
+                                : value;
+                        html += `
                         <div class="field-row">
                             <span class="field-key">${key}</span>
                             <span class="field-value">${displayValue}</span>
                         </div>
                     `;
-                }
-                html += '</div>';
-                modalContent.innerHTML = html;
-            } else {
-                // Pretty-printed structure JSON rendering sequence
-                modalContent.innerHTML = `<div class="raw-json-view">${JSON.stringify(activeParsedData, null, 4)}</div>`;
-            }
-        }
-
-        function switchModalTab(tabName) {
-            currentTab = tabName;
-            document.getElementById('tab-fields').classList.toggle('active', tabName === 'fields');
-            document.getElementById('tab-raw').classList.toggle('active', tabName === 'raw');
-            renderModalContent();
-        }
-
-        function closeDetailsModal() {
-            detailsModal.style.display = 'none';
-            document.querySelectorAll('.log-line').forEach(el => el.classList.remove('selected-line'));
-        }
-
-        // Close the inspection view card automatically if clicking anywhere outside its boundaries
-        document.body.addEventListener('click', (e) => {
-            if (!detailsModal.contains(e.target)) {
-                closeDetailsModal();
-            }
-        });
-
-        searchFilter.addEventListener('input', (e) => {
-            const query = e.target.value.toLowerCase();
-            const lines = logWindow.getElementsByClassName('log-line');
-            for (let line of lines) {
-                if (line.textContent.toLowerCase().includes(query)) {
-                    line.classList.remove('hidden');
+                    }
+                    html += "</div>";
+                    modalContent.innerHTML = html;
                 } else {
-                    line.classList.add('hidden');
+                    modalContent.innerHTML = `<div class="raw-json-view">${JSON.stringify(activeParsedData, null, 4)}</div>`;
                 }
             }
-        });
 
-        loadContainers();
-    </script>
-</body>
+            function switchModalTab(tabName) {
+                currentTab = tabName;
+                document
+                    .getElementById("tab-fields")
+                    .classList.toggle("active", tabName === "fields");
+                document
+                    .getElementById("tab-raw")
+                    .classList.toggle("active", tabName === "raw");
+                renderModalContent();
+            }
+
+            function closeDetailsModal() {
+                detailsModal.style.display = "none";
+                document
+                    .querySelectorAll(".log-line")
+                    .forEach((el) => el.classList.remove("selected-line"));
+            }
+
+            document.body.addEventListener("click", (e) => {
+                if (!detailsModal.contains(e.target)) {
+                    closeDetailsModal();
+                }
+            });
+
+            // --- VIRTUAL EVENT CONTROLLERS ---
+            logWindow.addEventListener("scroll", async () => {
+                renderVirtualLogs();
+
+                const scrollTop = logWindow.scrollTop;
+                const isAtBottom =
+                    logWindow.scrollHeight -
+                        logWindow.clientHeight -
+                        scrollTop <
+                    50;
+                isAutoScrollEnabled = isAtBottom;
+
+                if (
+                    scrollTop === 0 &&
+                    oldestTimestamp &&
+                    !isFetchingHistory &&
+                    currentContainerId
+                ) {
+                    isFetchingHistory = true;
+                    const epochSecs = Math.floor(
+                        Date.parse(oldestTimestamp) / 1000,
+                    );
+
+                    try {
+                        const response = await fetch(
+                            `/containers/${currentContainerId}/logs/historical?until=${epochSecs}&limit=500`,
+                        );
+                        const pastLines = await response.json();
+
+                        if (pastLines && pastLines.length > 0) {
+                            const parsedPastEntries = [];
+                            pastLines.forEach((line) => {
+                                parsedPastEntries.push(parseDockerLine(line));
+                            });
+
+                            logBuffer = [...parsedPastEntries, ...logBuffer];
+                            oldestTimestamp = logBuffer[0].timestamp;
+
+                            logWindow.scrollTop = pastLines.length * ROW_HEIGHT;
+                            renderVirtualLogs();
+                        }
+                    } catch (err) {
+                        console.error(
+                            "Failed loading historical records batch:",
+                            err,
+                        );
+                    } finally {
+                        isFetchingHistory = false;
+                    }
+                }
+            });
+
+            searchFilter.addEventListener("input", (e) => {
+                searchQuery = e.target.value.toLowerCase();
+                renderVirtualLogs();
+            });
+
+            loadContainers();
+        </script>
+    </body>
 </html>

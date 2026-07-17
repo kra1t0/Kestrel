@@ -1,6 +1,6 @@
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     response::{
         Html,
         sse::{Event, Sse},
@@ -10,9 +10,16 @@ use axum::{
 use bollard::Docker;
 use bollard::container::LogsOptions;
 use colored::*;
+use serde::Deserialize;
 use std::convert::Infallible;
 use std::error::Error;
 use tokio_stream::StreamExt;
+
+#[derive(Deserialize)]
+struct HistoryParams {
+    until: i64,
+    limit: usize,
+}
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -26,6 +33,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .route("/", get(ui_dashboard_handler))
         .route("/logs/:id", get(stream_logs_handler))
         .route("/containers", get(list_containers_handler))
+        .route(
+            "/containers/:id/logs/historical",
+            get(historical_logs_handler),
+        )
         .with_state(docker_client);
 
     //Server to localhost
@@ -70,6 +81,45 @@ async fn stream_logs_handler(
     });
 
     Sse::new(web_stream)
+}
+
+async fn historical_logs_handler(
+    State(docker): State<Docker>,
+    Path(container_id): Path<String>,
+    Query(params): Query<HistoryParams>,
+) -> Json<serde_json::Value> {
+    let log_options = Some(LogsOptions::<String> {
+        follow: false,
+        stdout: true,
+        stderr: true,
+        timestamps: true,
+        until: params.until,
+        tail: params.limit.to_string(),
+        ..Default::default()
+    });
+
+    let mut log_stream = docker.logs(&container_id, log_options);
+    let mut logs_batch = vec![];
+
+    while let Some(log_result) = log_stream.next().await {
+        match log_result {
+            Ok(bollard::container::LogOutput::StdOut { message }) => {
+                let text = String::from_utf8_lossy(&message).into_owned();
+                logs_batch.push(text);
+            }
+            Ok(bollard::container::LogOutput::StdErr { message }) => {
+                let text = String::from_utf8_lossy(&message).into_owned();
+                logs_batch.push(text);
+            }
+            Ok(bollard::container::LogOutput::Console { message }) => {
+                let text = String::from_utf8_lossy(&message).into_owned();
+                logs_batch.push(text);
+            }
+            _ => {}
+        }
+    }
+
+    Json(serde_json::json!(logs_batch))
 }
 
 async fn list_containers_handler(State(docker): State<Docker>) -> Json<serde_json::Value> {

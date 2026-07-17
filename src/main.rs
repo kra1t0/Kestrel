@@ -1,6 +1,6 @@
 use axum::{
     Json, Router,
-    extract::Path,
+    extract::{Path, State},
     response::{
         Html,
         sse::{Event, Sse},
@@ -19,11 +19,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
     //Init logs for server activity in console
     tracing_subscriber::fmt::init();
 
+    let docker_client = Docker::connect_with_local_defaults()?;
+
     //route to map the HTTP Get "/logs" route
     let app = Router::new()
         .route("/", get(ui_dashboard_handler))
         .route("/logs/:id", get(stream_logs_handler))
-        .route("/containers", get(list_containers_handler));
+        .route("/containers", get(list_containers_handler))
+        .with_state(docker_client);
 
     //Server to localhost
     let address = "127.0.0.1:3000";
@@ -37,16 +40,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
 }
 
 async fn stream_logs_handler(
+    State(docker): State<Docker>,
     Path(container_id): Path<String>,
 ) -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
-    //connect to local docker
-    let docker = Docker::connect_with_local_defaults().unwrap();
-
     //setup logstream options
     let log_options = Some(LogsOptions::<String> {
         follow: true,
         stdout: true,
         stderr: true,
+        timestamps: true,
         tail: "30".to_string(),
         ..Default::default()
     });
@@ -70,10 +72,7 @@ async fn stream_logs_handler(
     Sse::new(web_stream)
 }
 
-async fn list_containers_handler() -> Json<serde_json::Value> {
-    let docker = Docker::connect_with_local_defaults().unwrap();
-
-    //get the running containers
+async fn list_containers_handler(State(docker): State<Docker>) -> Json<serde_json::Value> {
     let containers = docker.list_containers::<String>(None).await.unwrap();
 
     let mut list = vec![];

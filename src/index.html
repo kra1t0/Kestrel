@@ -11,12 +11,22 @@
                 --bg-card: #1f2937;
                 --bg-card-hover: #374151;
                 --accent-blue: #3b82f6;
+                --accent-blue-dim: rgba(59, 130, 246, 0.15);
                 --border-color: #1f2937;
                 --text-muted: #9ca3af;
+                --text-dim: #6b7280;
                 --text-light: #f3f4f6;
                 --terminal-bg: #030712;
+
                 --error-red: #ef4444;
                 --error-bg: rgba(239, 68, 68, 0.08);
+                --critical-magenta: #f43f5e;
+                --critical-bg: rgba(244, 63, 94, 0.1);
+                --warn-amber: #f59e0b;
+                --warn-bg: rgba(245, 158, 11, 0.07);
+                --info-blue: #38bdf8;
+                --debug-dim: #6b7280;
+                --live-green: #10b981;
             }
 
             * {
@@ -35,21 +45,66 @@
                 overflow: hidden;
             }
 
+            @media (prefers-reduced-motion: reduce) {
+                *,
+                *::before,
+                *::after {
+                    animation-duration: 0.01ms !important;
+                    animation-iteration-count: 1 !important;
+                    transition-duration: 0.01ms !important;
+                }
+            }
+
+            button:focus-visible,
+            input:focus-visible,
+            .container-item:focus-visible,
+            .log-line:focus-visible {
+                outline: 2px solid var(--accent-blue);
+                outline-offset: -2px;
+            }
+
+            /* ============== SIDEBAR ============== */
             #sidebar {
                 width: 320px;
                 background: var(--bg-sidebar);
                 border-right: 1px solid var(--border-color);
                 display: flex;
                 flex-direction: column;
+                flex-shrink: 0;
             }
             #sidebar-header {
-                padding: 24px;
+                padding: 20px 24px;
+                border-bottom: 1px solid var(--border-color);
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+            }
+            #sidebar-header .brand {
                 font-weight: 800;
                 font-size: 1.4rem;
-                border-bottom: 1px solid var(--border-color);
                 color: #fff;
                 letter-spacing: -0.05em;
             }
+            .icon-btn {
+                background: transparent;
+                border: 1px solid var(--border-color);
+                color: var(--text-muted);
+                width: 30px;
+                height: 30px;
+                border-radius: 8px;
+                cursor: pointer;
+                font-size: 1rem;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                transition: all 0.15s;
+            }
+            .icon-btn:hover {
+                color: #fff;
+                background: var(--bg-card-hover);
+                transform: rotate(20deg);
+            }
+
             #container-list {
                 flex: 1;
                 overflow-y: auto;
@@ -79,54 +134,183 @@
                 color: white;
                 box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
             }
+            .container-item.skeleton {
+                height: 52px;
+                pointer-events: none;
+                background: linear-gradient(
+                    90deg,
+                    var(--bg-card) 25%,
+                    var(--bg-card-hover) 37%,
+                    var(--bg-card) 63%
+                );
+                background-size: 400% 100%;
+                animation: skeleton-loading 1.4s ease infinite;
+            }
+            @keyframes skeleton-loading {
+                0% {
+                    background-position: 100% 50%;
+                }
+                100% {
+                    background-position: 0 50%;
+                }
+            }
+            .empty-state-small {
+                list-style: none;
+                padding: 16px;
+                color: var(--text-dim);
+                font-size: 0.85rem;
+                text-align: center;
+            }
+            .empty-state-small.error-text {
+                color: var(--error-red);
+            }
 
             .container-info {
                 display: flex;
                 align-items: center;
                 gap: 10px;
+                min-width: 0;
+            }
+            .container-name {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
             }
             .status-dot {
                 width: 8px;
                 height: 8px;
-                background: #10b981;
                 border-radius: 50%;
                 display: inline-block;
-                box-shadow: 0 0 8px #10b981;
+                flex-shrink: 0;
+                background: var(--text-dim);
             }
+            .status-dot.state-running {
+                background: var(--live-green);
+                box-shadow: 0 0 8px var(--live-green);
+                animation: pulse-dot 2s infinite;
+            }
+            .status-dot.state-paused {
+                background: var(--warn-amber);
+            }
+            .status-dot.state-restarting {
+                background: var(--warn-amber);
+                animation: pulse-dot 1s infinite;
+            }
+            .status-dot.state-stopped {
+                background: var(--text-dim);
+            }
+            @keyframes pulse-dot {
+                0%,
+                100% {
+                    opacity: 1;
+                }
+                50% {
+                    opacity: 0.35;
+                }
+            }
+
             .state-tag {
                 font-size: 0.7rem;
                 text-transform: uppercase;
-                background: rgba(16, 185, 129, 0.1);
-                color: #10b981;
+                background: rgba(255, 255, 255, 0.06);
+                color: var(--text-muted);
                 padding: 2px 6px;
                 border-radius: 4px;
                 font-weight: 700;
+                flex-shrink: 0;
+            }
+            .state-tag.state-running {
+                background: rgba(16, 185, 129, 0.1);
+                color: var(--live-green);
+            }
+            .state-tag.state-paused,
+            .state-tag.state-restarting {
+                background: var(--warn-bg);
+                color: var(--warn-amber);
             }
             .container-item.active .state-tag {
                 background: rgba(255, 255, 255, 0.2);
                 color: white;
             }
 
+            /* ============== VIEWER ============== */
             #viewer {
                 flex: 1;
                 display: flex;
                 flex-direction: column;
                 background: var(--terminal-bg);
                 position: relative;
+                min-width: 0;
             }
             #viewer-header {
-                padding: 18px 24px;
+                padding: 14px 24px;
                 background: var(--bg-sidebar);
                 border-bottom: 1px solid var(--border-color);
                 display: flex;
                 justify-content: space-between;
                 align-items: center;
+                gap: 16px;
+            }
+            .viewer-header-left {
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+                min-width: 0;
             }
             #container-title {
                 font-weight: 600;
                 font-size: 1.05rem;
                 color: #fff;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
             }
+            .viewer-meta {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                font-size: 0.75rem;
+                color: var(--text-dim);
+            }
+            #connection-indicator {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                cursor: default;
+                padding: 2px 6px;
+                margin-left: -6px;
+                border-radius: 6px;
+            }
+            #connection-indicator.clickable {
+                cursor: pointer;
+            }
+            #connection-indicator.clickable:hover {
+                background: rgba(255, 255, 255, 0.06);
+            }
+            .connection-dot {
+                width: 7px;
+                height: 7px;
+                border-radius: 50%;
+                background: var(--text-dim);
+                flex-shrink: 0;
+            }
+            .connection-dot.state-live {
+                background: var(--live-green);
+                box-shadow: 0 0 6px var(--live-green);
+                animation: pulse-dot 2s infinite;
+            }
+            .connection-dot.state-connecting,
+            .connection-dot.state-reconnecting {
+                background: var(--warn-amber);
+                animation: pulse-dot 1s infinite;
+            }
+            .connection-dot.state-error {
+                background: var(--error-red);
+            }
+            .viewer-meta .divider {
+                color: var(--border-color);
+            }
+
             #search-filter {
                 background: var(--bg-main);
                 border: 1px solid var(--border-color);
@@ -136,24 +320,54 @@
                 font-size: 0.85rem;
                 width: 280px;
                 outline: none;
+                flex-shrink: 0;
             }
             #search-filter:focus {
                 border-color: var(--accent-blue);
             }
 
-            /* Virtual Viewport Box Alignment Configuration */
             #log-window {
                 flex: 1;
                 overflow-y: auto;
-                padding: 24px;
+                overflow-x: hidden;
+                padding: 8px 0;
                 font-family: "JetBrains Mono", "Fira Code", monospace;
-                font-size: 0.88rem;
-                line-height: 1.6;
+                font-size: 0.85rem;
                 color: #e5e7eb;
                 position: relative;
             }
 
-            /* High-Performance Rendering Scaffolding Tracks */
+            .empty-state {
+                position: absolute;
+                inset: 0;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                gap: 6px;
+                text-align: center;
+                padding: 24px;
+            }
+            .empty-state-icon {
+                font-size: 2.4rem;
+                margin-bottom: 8px;
+                opacity: 0.6;
+            }
+            .empty-state-title {
+                font-weight: 600;
+                color: var(--text-light);
+                font-family:
+                    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+                    sans-serif;
+            }
+            .empty-state-sub {
+                color: var(--text-dim);
+                font-size: 0.85rem;
+                font-family:
+                    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+                    sans-serif;
+            }
+
             #virtual-canvas {
                 position: relative;
                 width: 100%;
@@ -166,55 +380,185 @@
                 width: 100%;
             }
 
-            /* Interactive Log Lines with Pointer Triggers */
             .log-line {
                 display: flex;
-                align-items: flex-start;
-                padding: 2px 12px;
-                margin-bottom: 2px;
-                border-radius: 4px;
+                align-items: center;
+                gap: 10px;
+                padding: 0 24px;
                 border-left: 3px solid transparent;
-                white-space: pre-wrap;
-                word-break: break-all;
                 cursor: pointer;
-                transition: background 0.1s;
+                white-space: nowrap;
+                overflow: hidden;
             }
-            .log-line:nth-child(even) {
+            .log-line.row-odd {
                 background: rgba(255, 255, 255, 0.015);
             }
             .log-line:hover {
-                background: rgba(255, 255, 255, 0.05);
+                background: rgba(255, 255, 255, 0.06);
             }
-            .log-line.error-line {
+            .log-line.level-error {
                 color: var(--error-red);
                 background: var(--error-bg) !important;
                 border-left-color: var(--error-red);
             }
+            .log-line.level-critical {
+                color: var(--critical-magenta);
+                background: var(--critical-bg) !important;
+                border-left-color: var(--critical-magenta);
+                font-weight: 600;
+            }
+            .log-line.level-warn {
+                color: var(--warn-amber);
+                background: var(--warn-bg) !important;
+                border-left-color: var(--warn-amber);
+            }
+            .log-line.level-info {
+                color: var(--info-blue);
+            }
+            .log-line.level-debug {
+                color: var(--debug-dim);
+            }
+            .log-line.selected-line {
+                background: var(--accent-blue-dim) !important;
+                border-left-color: var(--accent-blue) !important;
+                box-shadow: inset 0 0 8px rgba(59, 130, 246, 0.2);
+            }
 
-            /* Muted Human Readable Timestamp Column Style */
             .log-timestamp {
                 color: #6b7280;
-                margin-right: 12px;
-                font-size: 0.8rem;
+                font-size: 0.78rem;
                 user-select: none;
                 flex-shrink: 0;
                 font-family: monospace;
             }
-
-            /* Persistent Highlight Anchor State Styling */
-            .log-line.selected-line {
-                background: rgba(59, 130, 246, 0.15) !important;
-                border-left-color: var(--accent-blue) !important;
-                box-shadow: inset 0 0 8px rgba(59, 130, 246, 0.2);
-                font-weight: 500;
+            .log-level-tag {
+                font-size: 0.68rem;
+                font-weight: 700;
+                flex-shrink: 0;
+                width: 58px;
+                opacity: 0.85;
+            }
+            .log-message {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                min-width: 0;
+                flex: 1;
             }
 
-            /* Hovering Context Modal Architecture */
+            .day-separator {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                color: var(--text-dim);
+                font-size: 0.68rem;
+                text-transform: uppercase;
+                letter-spacing: 0.06em;
+                font-family:
+                    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+                    sans-serif;
+                padding: 0 24px;
+            }
+            .day-separator::before,
+            .day-separator::after {
+                content: "";
+                flex: 1;
+                height: 1px;
+                background: var(--border-color);
+            }
+            .day-separator span {
+                padding: 0 12px;
+                white-space: nowrap;
+            }
+
+            /* Floating status pill for history pagination */
+            .history-status-bar {
+                position: absolute;
+                top: 10px;
+                left: 50%;
+                transform: translateX(-50%);
+                z-index: 50;
+                display: none;
+                align-items: center;
+                gap: 8px;
+                padding: 6px 14px;
+                border-radius: 20px;
+                font-size: 0.75rem;
+                background: rgba(17, 24, 39, 0.92);
+                border: 1px solid var(--border-color);
+                backdrop-filter: blur(4px);
+                color: var(--text-muted);
+                font-family:
+                    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+                    sans-serif;
+            }
+            .history-status-bar.state-error {
+                color: var(--error-red);
+                border-color: var(--error-red);
+            }
+            .history-status-bar.state-exhausted {
+                color: var(--text-dim);
+            }
+            .spinner {
+                width: 12px;
+                height: 12px;
+                border: 2px solid rgba(255, 255, 255, 0.15);
+                border-top-color: var(--accent-blue);
+                border-radius: 50%;
+                animation: spin 0.7s linear infinite;
+                flex-shrink: 0;
+            }
+            @keyframes spin {
+                to {
+                    transform: rotate(360deg);
+                }
+            }
+            .link-btn {
+                background: none;
+                border: none;
+                color: var(--accent-blue);
+                text-decoration: underline;
+                cursor: pointer;
+                font-size: inherit;
+                padding: 0;
+                margin-left: 4px;
+                font-family: inherit;
+            }
+
+            /* Jump to live */
+            .jump-to-live-btn {
+                position: absolute;
+                bottom: 22px;
+                left: 50%;
+                transform: translateX(-50%);
+                display: none;
+                align-items: center;
+                gap: 6px;
+                padding: 9px 18px;
+                border-radius: 20px;
+                border: 1px solid var(--accent-blue);
+                background: var(--accent-blue);
+                color: white;
+                font-size: 0.8rem;
+                font-weight: 600;
+                cursor: pointer;
+                box-shadow: 0 4px 16px rgba(59, 130, 246, 0.4);
+                z-index: 50;
+                transition: transform 0.15s ease;
+                font-family:
+                    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+                    sans-serif;
+            }
+            .jump-to-live-btn:hover {
+                transform: translateX(-50%) translateY(-2px);
+            }
+
+            /* ============== MODAL ============== */
             #details-modal {
                 position: fixed;
                 z-index: 1000;
                 width: 480px;
-                max-height: 420px;
+                max-height: 460px;
                 background: var(--bg-sidebar);
                 border: 1px solid #374151;
                 border-radius: 12px;
@@ -236,19 +580,53 @@
             }
 
             .modal-header {
-                padding: 12px 16px;
+                padding: 12px 14px;
                 background: #1f2937;
                 border-bottom: 1px solid var(--border-color);
                 display: flex;
+                flex-direction: column;
+                gap: 8px;
+            }
+            .modal-header-top {
+                display: flex;
                 justify-content: space-between;
                 align-items: center;
+                gap: 8px;
+            }
+            .modal-header-info {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                min-width: 0;
+            }
+            .modal-level-badge {
+                font-size: 0.65rem;
+                font-weight: 800;
+                letter-spacing: 0.05em;
+                padding: 2px 7px;
+                border-radius: 4px;
+                border: 1px solid currentColor;
+                flex-shrink: 0;
+            }
+            .modal-timestamp {
+                font-size: 0.75rem;
+                color: var(--text-muted);
+                font-family: monospace;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .modal-actions {
+                display: flex;
+                align-items: center;
+                gap: 4px;
+                flex-shrink: 0;
             }
             .modal-tabs {
                 display: flex;
                 gap: 8px;
             }
 
-            /* Custom UI Tab Toggles */
             .tab-btn {
                 background: transparent;
                 border: none;
@@ -269,15 +647,27 @@
                 background: var(--accent-blue);
             }
 
-            .close-btn {
+            .close-btn,
+            .copy-btn {
                 background: transparent;
                 border: none;
                 color: var(--text-muted);
                 cursor: pointer;
-                font-size: 1.1rem;
+                font-size: 1rem;
+                width: 26px;
+                height: 26px;
+                border-radius: 6px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
             }
             .close-btn:hover {
                 color: var(--error-red);
+                background: rgba(255, 255, 255, 0.05);
+            }
+            .copy-btn:hover {
+                color: var(--accent-blue);
+                background: rgba(255, 255, 255, 0.05);
             }
 
             .modal-body {
@@ -286,8 +676,13 @@
                 padding: 16px;
                 font-family: inherit;
             }
+            .modal-note {
+                font-size: 0.75rem;
+                color: var(--text-dim);
+                margin-bottom: 10px;
+                font-style: italic;
+            }
 
-            /* Clean Flexbox Matrix Form Content */
             .field-form {
                 display: flex;
                 flex-direction: column;
@@ -299,6 +694,7 @@
                 border-bottom: 1px solid rgba(255, 255, 255, 0.04);
                 font-size: 0.85rem;
                 align-items: flex-start;
+                gap: 8px;
             }
             .field-row:last-child {
                 border-bottom: none;
@@ -309,6 +705,7 @@
                 width: 110px;
                 flex-shrink: 0;
                 font-family: monospace;
+                word-break: break-word;
             }
             .field-value {
                 color: #e5e7eb;
@@ -319,12 +716,32 @@
             .raw-json-view {
                 font-family: "JetBrains Mono", monospace;
                 font-size: 0.8rem;
-                white-space: pre;
-                color: #34d399;
+                white-space: pre-wrap;
+                word-break: break-word;
                 background: #030712;
                 padding: 12px;
                 border-radius: 6px;
                 overflow-x: auto;
+                color: #e5e7eb;
+            }
+            .json-key {
+                color: #60a5fa;
+            }
+            .json-string {
+                color: #34d399;
+            }
+            .json-string-plain {
+                color: #e5e7eb;
+            }
+            .json-number {
+                color: #f59e0b;
+            }
+            .json-boolean {
+                color: #c084fc;
+            }
+            .json-null {
+                color: #6b7280;
+                font-style: italic;
             }
 
             ::-webkit-scrollbar {
@@ -339,13 +756,40 @@
     </head>
     <body>
         <div id="sidebar">
-            <div id="sidebar-header">🦅 Kestrel</div>
+            <div id="sidebar-header">
+                <span class="brand">🦅 Kestrel</span>
+                <button
+                    class="icon-btn"
+                    id="refresh-containers-btn"
+                    title="Refresh containers"
+                >
+                    ⟳
+                </button>
+            </div>
             <ul id="container-list"></ul>
         </div>
 
         <div id="viewer">
             <div id="viewer-header">
-                <div id="container-title">Select a container to stream...</div>
+                <div class="viewer-header-left">
+                    <div id="container-title">Select a container to stream</div>
+                    <div class="viewer-meta">
+                        <span id="connection-indicator">
+                            <span
+                                class="connection-dot"
+                                id="connection-dot"
+                            ></span>
+                            <span id="connection-label"></span>
+                        </span>
+                        <span
+                            class="divider"
+                            id="status-divider"
+                            style="display: none"
+                            >·</span
+                        >
+                        <span id="status-count"></span>
+                    </div>
+                </div>
                 <input
                     type="text"
                     id="search-filter"
@@ -354,157 +798,291 @@
                 />
             </div>
             <div id="log-window">
-                <div id="virtual-canvas">
+                <div id="empty-state" class="empty-state">
+                    <div class="empty-state-icon">🦅</div>
+                    <div class="empty-state-title">No container selected</div>
+                    <div class="empty-state-sub">
+                        Pick a container on the left to start streaming its
+                        logs.
+                    </div>
+                </div>
+                <div id="virtual-canvas" style="display: none">
                     <div id="virtual-content"></div>
                 </div>
+                <div id="history-status-bar" class="history-status-bar"></div>
+                <button id="jump-to-live" class="jump-to-live-btn">
+                    <span>↓</span>
+                    <span id="jump-to-live-count"></span>
+                    <span>new logs</span>
+                </button>
             </div>
         </div>
 
         <div id="details-modal">
             <div class="modal-header">
-                <div class="modal-tabs">
+                <div class="modal-header-top">
+                    <div class="modal-header-info">
+                        <span
+                            class="modal-level-badge"
+                            id="modal-level-badge"
+                        ></span>
+                        <span
+                            class="modal-timestamp"
+                            id="modal-timestamp"
+                        ></span>
+                    </div>
+                    <div class="modal-actions">
+                        <button
+                            class="copy-btn"
+                            id="modal-copy-btn"
+                            onclick="copyActiveText()"
+                            title="Copy raw text"
+                        >
+                            ⧉
+                        </button>
+                        <button
+                            class="close-btn"
+                            onclick="closeDetailsModal()"
+                            title="Close"
+                        >
+                            ✕
+                        </button>
+                    </div>
+                </div>
+                <div class="modal-tabs" id="modal-tabs">
                     <button
                         class="tab-btn active"
                         id="tab-fields"
                         onclick="switchModalTab('fields')"
                     >
-                        Field Form
+                        Fields
                     </button>
                     <button
                         class="tab-btn"
                         id="tab-raw"
                         onclick="switchModalTab('raw')"
                     >
-                        Raw Structured JSON
+                        Raw JSON
                     </button>
                 </div>
-                <button class="close-btn" onclick="closeDetailsModal()">
-                    ✕
-                </button>
             </div>
             <div class="modal-body" id="modal-content"></div>
         </div>
 
         <script>
+            // ---------------------------------------------------------------
+            // DOM refs
+            // ---------------------------------------------------------------
             const containerList = document.getElementById("container-list");
             const logWindow = document.getElementById("log-window");
             const virtualCanvas = document.getElementById("virtual-canvas");
             const virtualContent = document.getElementById("virtual-content");
+            const emptyState = document.getElementById("empty-state");
             const containerTitle = document.getElementById("container-title");
             const searchFilter = document.getElementById("search-filter");
+            const connectionDot = document.getElementById("connection-dot");
+            const connectionLabel = document.getElementById("connection-label");
+            const connectionIndicator = document.getElementById(
+                "connection-indicator",
+            );
+            const statusCountEl = document.getElementById("status-count");
+            const statusDividerEl = document.getElementById("status-divider");
+            const historyStatusBar =
+                document.getElementById("history-status-bar");
+            const jumpToLiveBtn = document.getElementById("jump-to-live");
+            const jumpToLiveCount =
+                document.getElementById("jump-to-live-count");
 
             const detailsModal = document.getElementById("details-modal");
             const modalContent = document.getElementById("modal-content");
+            const modalTabs = document.getElementById("modal-tabs");
 
+            // ---------------------------------------------------------------
+            // Config
+            // ---------------------------------------------------------------
+            const ROW_HEIGHT = 26;
+            const OVERSCAN = 8;
+            const MAX_BUFFER = 60000;
+            const TRIM_BATCH = 5000;
+            const HISTORY_PAGE_SIZE = 500;
+            // Escalating "look further back" offsets (seconds) used when a
+            // historical fetch comes back with nothing new. See loadOlderLogs().
+            const HISTORY_RETRY_OFFSETS = [0, 1, 30, 300, 3600, 86400];
+            const SCROLL_TOP_THRESHOLD = 4;
+            const MAX_RECONNECT_ATTEMPTS = 8;
+
+            const LEVEL_META = {
+                critical: { label: "CRITICAL", color: "#f43f5e" },
+                error: { label: "ERROR", color: "#ef4444" },
+                warn: { label: "WARN", color: "#f59e0b" },
+                info: { label: "INFO", color: "#38bdf8" },
+                debug: { label: "DEBUG", color: "#6b7280" },
+                default: { label: "", color: "#9ca3af" },
+            };
+
+            // ---------------------------------------------------------------
+            // State
+            // ---------------------------------------------------------------
             let currentEventSource = null;
             let currentContainerId = null;
-            let activeParsedData = null;
-            let activeRawText = "";
-            let currentTab = "fields";
+            let nextEntryId = 1;
 
-            // --- CORE APPLICATION MEMORY STATE ---
             let logBuffer = [];
             let oldestTimestamp = null;
             let newestTimestamp = null;
             let isAutoScrollEnabled = true;
+            let newLinesSincePause = 0;
+
             let isFetchingHistory = false;
+            let historyExhausted = false;
+            let historyError = false;
+
             let searchQuery = "";
+            let renderList = [];
+            let renderedLogCount = 0;
+            let renderListNeedsRebuild = true;
+            let lastAppendedDateKey = null;
 
-            const ROW_HEIGHT = 26; // Calculated estimation matching line height paddings
+            let reconnectAttempts = 0;
+            let reconnectTimer = null;
+            let connectionState = "idle"; // idle | connecting | live | reconnecting | error
 
+            let selectedEntryId = null;
+            let activeEntry = null;
+            let activeParsedJson = null;
+            let activeIsJson = false;
+            let currentTab = "fields";
+
+            // ---------------------------------------------------------------
+            // Containers sidebar
+            // ---------------------------------------------------------------
             async function loadContainers() {
+                containerList.innerHTML = renderSkeletonItems(4);
                 try {
                     const res = await fetch("/containers");
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
                     const containers = await res.json();
                     containerList.innerHTML = "";
 
+                    if (!containers || containers.length === 0) {
+                        containerList.innerHTML = `<li class="empty-state-small">No containers found</li>`;
+                        return;
+                    }
+
                     containers.forEach((c) => {
                         const li = document.createElement("li");
-                        li.className = "container-item";
+                        const stateClass = stateToClass(c.state);
+                        li.className =
+                            "container-item" +
+                            (c.id === currentContainerId ? " active" : "");
+                        li.tabIndex = 0;
                         li.innerHTML = `
                         <div class="container-info">
-                            <span class="status-dot"></span>
-                            <span>${c.name}</span>
+                            <span class="status-dot ${stateClass}"></span>
+                            <span class="container-name">${escapeHtml(c.name)}</span>
                         </div>
-                        <span class="state-tag">${c.state}</span>
+                        <span class="state-tag ${stateClass}">${escapeHtml(c.state)}</span>
                     `;
                         li.onclick = () => startLogStream(c.id, c.name, li);
                         containerList.appendChild(li);
                     });
                 } catch (err) {
                     console.error("Failed loading container list:", err);
+                    containerList.innerHTML = `<li class="empty-state-small error-text">Couldn't load containers.<br /><button class="link-btn" onclick="loadContainers()">Retry</button></li>`;
                 }
             }
 
+            function renderSkeletonItems(n) {
+                return Array.from({ length: n })
+                    .map(() => `<li class="container-item skeleton"></li>`)
+                    .join("");
+            }
+
+            function stateToClass(state) {
+                switch ((state || "").toLowerCase()) {
+                    case "running":
+                        return "state-running";
+                    case "paused":
+                        return "state-paused";
+                    case "restarting":
+                        return "state-restarting";
+                    case "exited":
+                    case "dead":
+                        return "state-stopped";
+                    default:
+                        return "state-stopped";
+                }
+            }
+
+            document
+                .getElementById("refresh-containers-btn")
+                .addEventListener("click", loadContainers);
+
+            // ---------------------------------------------------------------
+            // Parsing
+            // ---------------------------------------------------------------
             function parseDockerLine(rawText) {
-                let isError = false;
+                let isStderr = false;
                 let cleanText = rawText;
 
                 if (cleanText.startsWith("[ERROR] ")) {
-                    isError = true;
-                    cleanText = cleanText.replace("[ERROR] ", "");
+                    isStderr = true;
+                    cleanText = cleanText.slice(8);
                 }
 
-                const spaceIndex = cleanText.indexOf(" ");
-                if (spaceIndex !== -1) {
-                    const timestamp = cleanText.substring(0, spaceIndex);
-                    const message = cleanText.substring(spaceIndex + 1);
+                let timestamp = null;
+                let message = cleanText;
 
-                    if (timestamp.includes("T") && timestamp.endsWith("Z")) {
-                        return { timestamp, message, isError };
+                // Use regex to extract a full RFC3339 timestamp with microseconds
+                const tsMatch = cleanText.match(
+                    /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z)\s/,
+                );
+                if (tsMatch) {
+                    timestamp = tsMatch[1];
+                    message = cleanText.slice(tsMatch[0].length);
+                } else {
+                    // fallback: keep old heuristic (space-separated)
+                    const spaceIndex = cleanText.indexOf(" ");
+                    if (spaceIndex !== -1) {
+                        const maybeTs = cleanText.substring(0, spaceIndex);
+                        if (maybeTs.includes("T") && maybeTs.endsWith("Z")) {
+                            timestamp = maybeTs;
+                            message = cleanText.substring(spaceIndex + 1);
+                        }
                     }
                 }
+
+                if (!timestamp) {
+                    timestamp = new Date().toISOString();
+                    message = cleanText;
+                }
+
+                message = message.replace(/\n+$/, "");
+                const level = detectLevel(message, isStderr);
+
                 return {
-                    timestamp: new Date().toISOString(),
-                    message: cleanText,
-                    isError,
+                    id: nextEntryId++,
+                    timestamp,
+                    dateKey: timestamp.slice(0, 10),
+                    timeShort: timestamp.includes("T")
+                        ? timestamp.slice(11, 23)
+                        : timestamp,
+                    message,
+                    searchText: message.toLowerCase(),
+                    isStderr,
+                    level,
                 };
             }
 
-            function getFilteredLogs() {
-                if (!searchQuery) return logBuffer;
-                return logBuffer.filter((entry) =>
-                    entry.message.toLowerCase().includes(searchQuery),
-                );
-            }
-
-            function renderVirtualLogs() {
-                const displayedLogs = getFilteredLogs();
-                const totalLines = displayedLogs.length;
-
-                virtualCanvas.style.height = `${totalLines * ROW_HEIGHT}px`;
-
-                const scrollTop = logWindow.scrollTop;
-                const viewportHeight = logWindow.clientHeight;
-
-                let startIndex = Math.floor(scrollTop / ROW_HEIGHT) - 5;
-                let endIndex =
-                    Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + 5;
-
-                if (startIndex < 0) startIndex = 0;
-                if (endIndex > totalLines) endIndex = totalLines;
-
-                virtualContent.style.transform = `translateY(${startIndex * ROW_HEIGHT}px)`;
-
-                let html = "";
-                for (let i = startIndex; i < endIndex; i++) {
-                    const entry = displayedLogs[i];
-
-                    let displayTime = entry.timestamp;
-                    if (displayTime && displayTime.includes("T")) {
-                        displayTime = displayTime.substring(11, 23);
-                    }
-
-                    let rowClass = "log-line";
-                    if (entry.isError) rowClass += " error-line";
-
-                    html += `
-                    <div class="${rowClass}" onclick="handleVirtualLineClick(event, ${i})">
-                        <span class="log-timestamp">[${displayTime}]</span><span>${escapeHtml(entry.message)}</span>
-                    </div>
-                `;
-                }
-                virtualContent.innerHTML = html;
+            function detectLevel(message, isStderr) {
+                const head = message.slice(0, 24).toUpperCase();
+                if (/(^|\W)(CRITICAL|FATAL|PANIC)(\W|$)/.test(head))
+                    return "critical";
+                if (/(^|\W)(ERROR|ERR)(\W|$)/.test(head)) return "error";
+                if (/(^|\W)(WARN|WARNING)(\W|$)/.test(head)) return "warn";
+                if (/(^|\W)(DEBUG|TRACE)(\W|$)/.test(head)) return "debug";
+                if (/(^|\W)(INFO)(\W|$)/.test(head)) return "info";
+                return isStderr ? "error" : "default";
             }
 
             function escapeHtml(text) {
@@ -514,131 +1092,628 @@
                     .replace(/>/g, "&gt;");
             }
 
-            function handleVirtualLineClick(event, visibleIndex) {
-                const displayedLogs = getFilteredLogs();
-                const entry = displayedLogs[visibleIndex];
-                if (!entry) return;
-
-                document
-                    .querySelectorAll(".log-line")
-                    .forEach((el) => el.classList.remove("selected-line"));
-                event.currentTarget.classList.add("selected-line");
-
-                handleLineInspection(event, entry.message, event.currentTarget);
+            // ---------------------------------------------------------------
+            // Render-list (filtered logs + day separators), kept incrementally
+            // in sync so a scroll or a new streamed line almost never forces a
+            // full rebuild over the whole buffer.
+            // ---------------------------------------------------------------
+            function formatFullDate(dateKey) {
+                const d = new Date(dateKey + "T00:00:00Z");
+                return d.toLocaleDateString(undefined, {
+                    weekday: "short",
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                    timeZone: "UTC",
+                });
             }
 
+            function formatDateLabel(dateKey) {
+                const todayKey = new Date().toISOString().slice(0, 10);
+                const yestKey = new Date(Date.now() - 86400000)
+                    .toISOString()
+                    .slice(0, 10);
+                if (dateKey === todayKey)
+                    return "Today — " + formatFullDate(dateKey);
+                if (dateKey === yestKey)
+                    return "Yesterday — " + formatFullDate(dateKey);
+                return formatFullDate(dateKey);
+            }
+
+            function rebuildRenderList() {
+                const q = searchQuery;
+                const list = [];
+                let lastDateKey = null;
+                let logCount = 0;
+                for (let i = 0; i < logBuffer.length; i++) {
+                    const entry = logBuffer[i];
+                    if (q && !entry.searchText.includes(q)) continue;
+                    if (entry.dateKey !== lastDateKey) {
+                        list.push({
+                            type: "sep",
+                            dateKey: entry.dateKey,
+                            label: formatDateLabel(entry.dateKey),
+                        });
+                        lastDateKey = entry.dateKey;
+                    }
+                    list.push({ type: "log", entry });
+                    logCount++;
+                }
+                renderList = list;
+                renderedLogCount = logCount;
+                lastAppendedDateKey = lastDateKey;
+                renderListNeedsRebuild = false;
+            }
+
+            function getRenderList() {
+                if (renderListNeedsRebuild) rebuildRenderList();
+                return renderList;
+            }
+
+            // Append one freshly-streamed entry onto the tail without
+            // re-scanning the whole buffer.
+            function appendEntryToRenderList(entry) {
+                if (renderListNeedsRebuild) return; // will be rebuilt lazily on next read
+                if (searchQuery && !entry.searchText.includes(searchQuery))
+                    return;
+                if (entry.dateKey !== lastAppendedDateKey) {
+                    renderList.push({
+                        type: "sep",
+                        dateKey: entry.dateKey,
+                        label: formatDateLabel(entry.dateKey),
+                    });
+                    lastAppendedDateKey = entry.dateKey;
+                }
+                renderList.push({ type: "log", entry });
+                renderedLogCount++;
+            }
+
+            function trimBufferIfNeeded() {
+                if (logBuffer.length > MAX_BUFFER) {
+                    logBuffer.splice(0, TRIM_BATCH);
+                    renderListNeedsRebuild = true;
+                    if (logBuffer[0]) oldestTimestamp = logBuffer[0].timestamp;
+                    // We only dropped OUR in-memory copy — Docker itself still
+                    // has this data, so if the user scrolls up again it should
+                    // be fetched fresh rather than reported as "no more history".
+                    historyExhausted = false;
+                }
+            }
+
+            // ---------------------------------------------------------------
+            // Virtualized rendering
+            // ---------------------------------------------------------------
+            function renderVirtualLogs() {
+                const list = getRenderList();
+                const total = list.length;
+
+                virtualCanvas.style.height = `${total * ROW_HEIGHT}px`;
+
+                const scrollTop = logWindow.scrollTop;
+                const viewportHeight = logWindow.clientHeight;
+
+                let startIndex = Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN;
+                let endIndex =
+                    Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) +
+                    OVERSCAN;
+
+                if (startIndex < 0) startIndex = 0;
+                if (endIndex > total) endIndex = total;
+
+                virtualContent.style.transform = `translateY(${startIndex * ROW_HEIGHT}px)`;
+
+                let html = "";
+                for (let i = startIndex; i < endIndex; i++) {
+                    const item = list[i];
+                    if (!item) continue;
+
+                    if (item.type === "sep") {
+                        html += `<div class="day-separator" style="height:${ROW_HEIGHT}px"><span>${escapeHtml(item.label)}</span></div>`;
+                        continue;
+                    }
+
+                    const entry = item.entry;
+                    let rowClass = "log-line level-" + entry.level;
+                    if (i % 2 !== 0) rowClass += " row-odd";
+                    if (entry.id === selectedEntryId)
+                        rowClass += " selected-line";
+                    const levelLabel = LEVEL_META[entry.level]
+                        ? LEVEL_META[entry.level].label
+                        : "";
+
+                    html += `
+                    <div class="${rowClass}" style="height:${ROW_HEIGHT}px" tabindex="0" onclick="handleVirtualLineClick(event, ${i})">
+                        <span class="log-timestamp" title="${entry.timestamp} UTC">${entry.timeShort}</span>
+                        <span class="log-level-tag">${levelLabel}</span>
+                        <span class="log-message">${escapeHtml(entry.message)}</span>
+                    </div>`;
+                }
+                virtualContent.innerHTML = html;
+                updateStatusBar();
+            }
+
+            function updateStatusBar() {
+                const total = logBuffer.length;
+                if (!currentContainerId) {
+                    statusCountEl.textContent = "";
+                    statusDividerEl.style.display = "none";
+                    return;
+                }
+                statusDividerEl.style.display = "inline";
+                if (searchQuery) {
+                    statusCountEl.textContent = `${renderedLogCount.toLocaleString()} / ${total.toLocaleString()} lines`;
+                } else {
+                    statusCountEl.textContent = `${total.toLocaleString()} lines`;
+                }
+            }
+
+            function handleVirtualLineClick(event, renderIndex) {
+                const item = getRenderList()[renderIndex];
+                if (!item || item.type !== "log") return;
+                handleLineInspection(event, item.entry);
+            }
+
+            // ---------------------------------------------------------------
+            // Scrolling: virtualization window + auto-scroll + backfill
+            // ---------------------------------------------------------------
+            let scrollRafPending = false;
+            logWindow.addEventListener("scroll", () => {
+                if (scrollRafPending) return;
+                scrollRafPending = true;
+                requestAnimationFrame(() => {
+                    scrollRafPending = false;
+                    renderVirtualLogs();
+
+                    const scrollTop = logWindow.scrollTop;
+                    const distanceFromBottom =
+                        logWindow.scrollHeight -
+                        logWindow.clientHeight -
+                        scrollTop;
+                    const atBottom = distanceFromBottom < 40;
+
+                    if (atBottom && !isAutoScrollEnabled) {
+                        isAutoScrollEnabled = true;
+                        newLinesSincePause = 0;
+                        updateJumpToLiveButton();
+                    } else if (!atBottom && isAutoScrollEnabled) {
+                        isAutoScrollEnabled = false;
+                        updateJumpToLiveButton();
+                    }
+
+                    if (
+                        scrollTop <= SCROLL_TOP_THRESHOLD &&
+                        currentContainerId &&
+                        oldestTimestamp
+                    ) {
+                        loadOlderLogs();
+                    }
+                });
+            });
+
+            function updateJumpToLiveButton() {
+                if (!isAutoScrollEnabled && newLinesSincePause > 0) {
+                    jumpToLiveBtn.style.display = "flex";
+                    jumpToLiveCount.textContent =
+                        newLinesSincePause > 99 ? "99+" : newLinesSincePause;
+                } else {
+                    jumpToLiveBtn.style.display = "none";
+                }
+            }
+
+            function jumpToLive() {
+                isAutoScrollEnabled = true;
+                newLinesSincePause = 0;
+                renderVirtualLogs();
+                logWindow.scrollTop = logWindow.scrollHeight;
+                updateJumpToLiveButton();
+            }
+            jumpToLiveBtn.addEventListener("click", jumpToLive);
+
+            // ---------------------------------------------------------------
+            // Historical backfill (scroll-to-top pagination)
+            //
+            // Docker's `until` only has whole-second resolution, so two
+            // consecutive requests can land on the exact same second and come
+            // back with an overlapping (or identical) window. We defend
+            // against that two ways:
+            //   1. drop the one boundary line we already have, by comparing
+            //      the fetched batch's last entry against our current oldest
+            //   2. if a request still comes back with nothing NEW, step the
+            //      cursor further back (1s, 30s, 5m, 1h, 1d) and retry before
+            //      concluding we've truly reached the earliest logs Docker has
+            // ---------------------------------------------------------------
+            async function loadOlderLogs() {
+                if (
+                    isFetchingHistory ||
+                    historyExhausted ||
+                    !currentContainerId ||
+                    !oldestTimestamp
+                )
+                    return;
+
+                isFetchingHistory = true;
+                historyError = false;
+                renderHistoryStatusBar();
+
+                const scrollTopBeforeFetch = logWindow.scrollTop;
+                const baseEpoch = Math.floor(
+                    Date.parse(oldestTimestamp) / 1000,
+                );
+                const containerId = currentContainerId;
+                let gotNew = false;
+
+                for (const offset of HISTORY_RETRY_OFFSETS) {
+                    const untilEpoch = baseEpoch - offset;
+                    try {
+                        const res = await fetch(
+                            `/containers/${containerId}/logs/historical?until=${untilEpoch}&limit=${HISTORY_PAGE_SIZE}`,
+                        );
+                        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                        const rawLines = await res.json();
+
+                        // container switched while this was in flight
+                        if (containerId !== currentContainerId) {
+                            isFetchingHistory = false;
+                            return;
+                        }
+
+                        let parsed = (rawLines || []).map(parseDockerLine);
+
+                        // drop an exact duplicate of the line we already have
+                        if (parsed.length && logBuffer.length) {
+                            const last = parsed[parsed.length - 1];
+                            const headEntry = logBuffer[0];
+                            if (
+                                last.timestamp === headEntry.timestamp &&
+                                last.message === headEntry.message
+                            ) {
+                                parsed = parsed.slice(0, -1);
+                            }
+                        }
+
+                        if (parsed.length > 0) {
+                            prependHistoricalEntries(
+                                parsed,
+                                scrollTopBeforeFetch,
+                            );
+                            gotNew = true;
+                            break;
+                        }
+                        // nothing new at this boundary — escalate and retry
+                    } catch (err) {
+                        console.error(
+                            "Failed loading historical records batch:",
+                            err,
+                        );
+                        historyError = true;
+                        break;
+                    }
+                }
+
+                isFetchingHistory = false;
+                if (!gotNew && !historyError) {
+                    historyExhausted = true;
+                }
+                renderHistoryStatusBar();
+            }
+
+            function retryLoadOlderLogs() {
+                historyError = false;
+                loadOlderLogs();
+            }
+
+            function prependHistoricalEntries(parsed, scrollTopBeforeFetch) {
+                const prevLength = getRenderList().length;
+                logBuffer = parsed.concat(logBuffer);
+                renderListNeedsRebuild = true;
+                const newList = getRenderList(); // forces the rebuild
+                const addedRows = newList.length - prevLength;
+                oldestTimestamp = logBuffer[0].timestamp;
+
+                virtualCanvas.style.height = `${newList.length * ROW_HEIGHT}px`;
+                // keep the viewport visually anchored on what was already showing
+                logWindow.scrollTop =
+                    scrollTopBeforeFetch + addedRows * ROW_HEIGHT;
+                renderVirtualLogs();
+                trimBufferIfNeeded();
+            }
+
+            function renderHistoryStatusBar() {
+                if (isFetchingHistory) {
+                    historyStatusBar.style.display = "flex";
+                    historyStatusBar.className =
+                        "history-status-bar state-loading";
+                    historyStatusBar.innerHTML = `<span class="spinner"></span> Loading earlier logs…`;
+                } else if (historyError) {
+                    historyStatusBar.style.display = "flex";
+                    historyStatusBar.className =
+                        "history-status-bar state-error";
+                    historyStatusBar.innerHTML = `Couldn't load earlier logs <button class="link-btn" onclick="retryLoadOlderLogs()">Retry</button>`;
+                } else if (historyExhausted) {
+                    historyStatusBar.style.display = "flex";
+                    historyStatusBar.className =
+                        "history-status-bar state-exhausted";
+                    historyStatusBar.innerHTML = `— Beginning of available logs —`;
+                } else {
+                    historyStatusBar.style.display = "none";
+                }
+            }
+
+            // ---------------------------------------------------------------
+            // Live stream (SSE) with reconnect + de-dup at the reconnect seam
+            // ---------------------------------------------------------------
+            function isDuplicateOfRecent(entry) {
+                const checkDepth = 30;
+                const start = Math.max(0, logBuffer.length - checkDepth);
+                for (let i = logBuffer.length - 1; i >= start; i--) {
+                    const e = logBuffer[i];
+                    if (
+                        e.timestamp === entry.timestamp &&
+                        e.message === entry.message
+                    )
+                        return true;
+                }
+                return false;
+            }
+
+            function setConnectionState(state) {
+                connectionState = state;
+                connectionDot.className = "connection-dot state-" + state;
+                const labels = {
+                    idle: "",
+                    connecting: "Connecting…",
+                    live: "Live",
+                    reconnecting: "Reconnecting…",
+                    error: "Disconnected — click to retry",
+                };
+                connectionLabel.textContent = labels[state] || "";
+                if (state === "error") {
+                    connectionIndicator.classList.add("clickable");
+                    connectionIndicator.title = "Click to reconnect";
+                } else {
+                    connectionIndicator.classList.remove("clickable");
+                    connectionIndicator.title = "";
+                }
+            }
+
+            function openSSE(id) {
+                if (currentEventSource) currentEventSource.close();
+                setConnectionState(
+                    reconnectAttempts > 0 ? "reconnecting" : "connecting",
+                );
+
+                currentEventSource = new EventSource(`/logs/${id}`);
+
+                currentEventSource.onmessage = (event) => {
+                    reconnectAttempts = 0;
+                    if (connectionState !== "live") setConnectionState("live");
+
+                    const entry = parseDockerLine(event.data);
+                    if (isDuplicateOfRecent(entry)) return;
+
+                    if (!oldestTimestamp) oldestTimestamp = entry.timestamp;
+                    newestTimestamp = entry.timestamp;
+
+                    logBuffer.push(entry);
+                    appendEntryToRenderList(entry);
+                    trimBufferIfNeeded();
+
+                    if (isAutoScrollEnabled) {
+                        renderVirtualLogs();
+                        logWindow.scrollTop = logWindow.scrollHeight;
+                    } else {
+                        virtualCanvas.style.height = `${getRenderList().length * ROW_HEIGHT}px`;
+                        newLinesSincePause++;
+                        updateJumpToLiveButton();
+                        updateStatusBar();
+                    }
+                };
+
+                currentEventSource.onerror = (err) => {
+                    console.error("SSE connection error:", err);
+                    currentEventSource.close();
+                    scheduleReconnect(id);
+                };
+            }
+
+            function scheduleReconnect(id) {
+                if (reconnectTimer) return;
+                reconnectAttempts++;
+                if (reconnectAttempts > MAX_RECONNECT_ATTEMPTS) {
+                    setConnectionState("error");
+                    return;
+                }
+                setConnectionState("reconnecting");
+                const delay = Math.min(
+                    1000 * 2 ** (reconnectAttempts - 1),
+                    15000,
+                );
+                reconnectTimer = setTimeout(() => {
+                    reconnectTimer = null;
+                    if (currentContainerId === id) openSSE(id);
+                }, delay);
+            }
+
+            connectionIndicator.addEventListener("click", () => {
+                if (!currentContainerId) return;
+                if (
+                    connectionState === "live" ||
+                    connectionState === "connecting"
+                )
+                    return;
+                reconnectAttempts = 0;
+                if (reconnectTimer) {
+                    clearTimeout(reconnectTimer);
+                    reconnectTimer = null;
+                }
+                openSSE(currentContainerId);
+            });
+
+            // ---------------------------------------------------------------
+            // Selecting a container
+            // ---------------------------------------------------------------
             function startLogStream(id, name, element) {
                 document
                     .querySelectorAll(".container-item")
                     .forEach((el) => el.classList.remove("active"));
                 element.classList.add("active");
 
-                containerTitle.innerText = `Streaming: ${name}`;
+                containerTitle.innerText = name;
                 searchFilter.value = "";
                 searchQuery = "";
                 searchFilter.disabled = false;
-                virtualContent.innerHTML = "";
-                virtualCanvas.style.height = "0px";
                 closeDetailsModal();
+
+                if (reconnectTimer) {
+                    clearTimeout(reconnectTimer);
+                    reconnectTimer = null;
+                }
+                reconnectAttempts = 0;
 
                 currentContainerId = id;
                 logBuffer = [];
+                renderList = [];
+                renderedLogCount = 0;
+                renderListNeedsRebuild = true;
+                lastAppendedDateKey = null;
                 oldestTimestamp = null;
                 newestTimestamp = null;
                 isAutoScrollEnabled = true;
+                newLinesSincePause = 0;
+                historyExhausted = false;
+                historyError = false;
+                isFetchingHistory = false;
+                selectedEntryId = null;
 
-                if (currentEventSource) {
-                    currentEventSource.close();
-                }
+                emptyState.style.display = "none";
+                virtualCanvas.style.display = "block";
+                virtualContent.innerHTML = "";
+                virtualCanvas.style.height = "0px";
+                updateJumpToLiveButton();
+                renderHistoryStatusBar();
+                updateStatusBar();
 
-                currentEventSource = new EventSource(`/logs/${id}`);
-
-                currentEventSource.onmessage = (event) => {
-                    const logEntry = parseDockerLine(event.data);
-
-                    if (!oldestTimestamp) oldestTimestamp = logEntry.timestamp;
-                    newestTimestamp = logEntry.timestamp;
-
-                    logBuffer.push(logEntry);
-
-                    // Safe sliding layout memory threshold
-                    if (logBuffer.length > 60000) {
-                        logBuffer.shift();
-                        if (logBuffer[0])
-                            oldestTimestamp = logBuffer[0].timestamp;
-                    }
-
-                    renderVirtualLogs();
-
-                    if (isAutoScrollEnabled) {
-                        logWindow.scrollTop = logWindow.scrollHeight;
-                    }
-                };
-
-                currentEventSource.onerror = (err) => {
-                    console.error("SSE connection snapped:", err);
-                    currentEventSource.close();
-                };
+                openSSE(id);
             }
 
-            function handleLineInspection(event, rawText, element) {
+            // ---------------------------------------------------------------
+            // Search
+            // ---------------------------------------------------------------
+            searchFilter.addEventListener("input", (e) => {
+                searchQuery = e.target.value.toLowerCase();
+                renderListNeedsRebuild = true;
+                renderVirtualLogs();
+            });
+
+            // ---------------------------------------------------------------
+            // Details modal
+            // ---------------------------------------------------------------
+            function handleLineInspection(event, entry) {
                 event.stopPropagation();
-                activeRawText = rawText;
+                selectedEntryId = entry.id;
+                activeEntry = entry;
 
                 try {
-                    let cleanStr = rawText;
-                    if (rawText.startsWith("[ERROR] ")) {
-                        cleanStr = rawText.replace("[ERROR] ", "");
-                    }
-                    activeParsedData = JSON.parse(cleanStr);
+                    activeParsedJson = JSON.parse(entry.message);
+                    activeIsJson = true;
                 } catch (err) {
-                    activeParsedData = {
-                        type: "Raw Console Stream Output",
-                        message: rawText,
-                    };
+                    activeParsedJson = null;
+                    activeIsJson = false;
                 }
+                currentTab = activeIsJson ? "fields" : "raw";
 
+                renderModalHeader();
                 renderModalContent();
-
-                let targetTop = event.clientY + 12;
-                let targetLeft = event.clientX + 12;
-
-                if (targetLeft + 480 > window.innerWidth) {
-                    targetLeft = window.innerWidth - 500;
-                }
-                if (targetTop + 420 > window.innerHeight) {
-                    targetTop = window.innerHeight - 440;
-                }
-
-                detailsModal.style.top = `${targetTop}px`;
-                detailsModal.style.left = `${targetLeft}px`;
+                positionModal(event.clientX, event.clientY);
                 detailsModal.style.display = "flex";
+                renderVirtualLogs();
+            }
+
+            function renderModalHeader() {
+                const badge = document.getElementById("modal-level-badge");
+                const ts = document.getElementById("modal-timestamp");
+                const meta =
+                    LEVEL_META[activeEntry.level] || LEVEL_META.default;
+
+                if (meta.label) {
+                    badge.textContent = meta.label;
+                    badge.style.display = "inline-block";
+                    badge.style.color = meta.color;
+                } else {
+                    badge.style.display = "none";
+                }
+
+                ts.textContent = `${activeEntry.timestamp.slice(0, 10)}  ${activeEntry.timestamp.slice(11, 23)} UTC`;
+                modalTabs.style.display = activeIsJson ? "flex" : "none";
             }
 
             function renderModalContent() {
-                if (!activeParsedData) return;
+                if (!activeEntry) return;
+
+                if (!activeIsJson) {
+                    modalContent.innerHTML = `
+                        <div class="modal-note">Not structured JSON — showing raw output</div>
+                        <pre class="raw-json-view">${escapeHtml(activeEntry.message)}</pre>
+                    `;
+                    return;
+                }
 
                 if (currentTab === "fields") {
                     let html = '<div class="field-form">';
-                    for (const [key, value] of Object.entries(
-                        activeParsedData,
-                    )) {
-                        const displayValue =
-                            typeof value === "object" && value !== null
-                                ? JSON.stringify(value)
-                                : value;
-                        html += `
-                        <div class="field-row">
-                            <span class="field-key">${key}</span>
-                            <span class="field-value">${displayValue}</span>
-                        </div>
-                    `;
+                    if (
+                        activeParsedJson &&
+                        typeof activeParsedJson === "object"
+                    ) {
+                        for (const [key, value] of Object.entries(
+                            activeParsedJson,
+                        )) {
+                            html += `
+                            <div class="field-row">
+                                <span class="field-key">${escapeHtml(key)}</span>
+                                <span class="field-value">${formatFieldValue(value)}</span>
+                            </div>`;
+                        }
+                    } else {
+                        html += `<div class="field-row"><span class="field-value">${formatFieldValue(activeParsedJson)}</span></div>`;
                     }
                     html += "</div>";
                     modalContent.innerHTML = html;
                 } else {
-                    modalContent.innerHTML = `<div class="raw-json-view">${JSON.stringify(activeParsedData, null, 4)}</div>`;
+                    modalContent.innerHTML = `<pre class="raw-json-view">${syntaxHighlightJson(activeParsedJson)}</pre>`;
                 }
+            }
+
+            function formatFieldValue(value) {
+                if (value === null)
+                    return `<span class="json-null">null</span>`;
+                if (typeof value === "boolean")
+                    return `<span class="json-boolean">${value}</span>`;
+                if (typeof value === "number")
+                    return `<span class="json-number">${value}</span>`;
+                if (typeof value === "object")
+                    return `<span class="json-string-plain">${escapeHtml(JSON.stringify(value))}</span>`;
+                return `<span class="json-string-plain">${escapeHtml(String(value))}</span>`;
+            }
+
+            function syntaxHighlightJson(obj) {
+                const json = JSON.stringify(obj, null, 2);
+                const escaped = escapeHtml(json);
+                return escaped.replace(
+                    /("(\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false)\b|\bnull\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g,
+                    (match) => {
+                        let cls = "json-number";
+                        if (/^"/.test(match)) {
+                            cls = /:\s*$/.test(match)
+                                ? "json-key"
+                                : "json-string";
+                        } else if (/^(true|false)$/.test(match)) {
+                            cls = "json-boolean";
+                        } else if (/^null$/.test(match)) {
+                            cls = "json-null";
+                        }
+                        return `<span class="${cls}">${match}</span>`;
+                    },
+                );
             }
 
             function switchModalTab(tabName) {
@@ -652,76 +1727,80 @@
                 renderModalContent();
             }
 
+            function copyActiveText() {
+                if (!activeEntry) return;
+                navigator.clipboard
+                    .writeText(activeEntry.message)
+                    .then(() => {
+                        const btn = document.getElementById("modal-copy-btn");
+                        const original = btn.textContent;
+                        btn.textContent = "✓";
+                        setTimeout(() => {
+                            btn.textContent = original;
+                        }, 1200);
+                    })
+                    .catch((err) => console.error("Copy failed:", err));
+            }
+
+            function positionModal(clientX, clientY) {
+                const modalW = 480,
+                    modalH = 460;
+                let top = clientY + 12;
+                let left = clientX + 12;
+                if (left + modalW > window.innerWidth)
+                    left = window.innerWidth - modalW - 20;
+                if (top + modalH > window.innerHeight)
+                    top = window.innerHeight - modalH - 20;
+                if (left < 10) left = 10;
+                if (top < 10) top = 10;
+                detailsModal.style.top = `${top}px`;
+                detailsModal.style.left = `${left}px`;
+            }
+
             function closeDetailsModal() {
                 detailsModal.style.display = "none";
-                document
-                    .querySelectorAll(".log-line")
-                    .forEach((el) => el.classList.remove("selected-line"));
+                selectedEntryId = null;
+                renderVirtualLogs();
             }
 
             document.body.addEventListener("click", (e) => {
-                if (!detailsModal.contains(e.target)) {
+                if (
+                    detailsModal.style.display === "flex" &&
+                    !detailsModal.contains(e.target)
+                ) {
+                    closeDetailsModal();
+                }
+            });
+            document.addEventListener("keydown", (e) => {
+                if (
+                    e.key === "Escape" &&
+                    detailsModal.style.display === "flex"
+                ) {
                     closeDetailsModal();
                 }
             });
 
-            // --- VIRTUAL EVENT CONTROLLERS ---
-            logWindow.addEventListener("scroll", async () => {
-                renderVirtualLogs();
-
-                const scrollTop = logWindow.scrollTop;
-                const isAtBottom =
-                    logWindow.scrollHeight -
-                        logWindow.clientHeight -
-                        scrollTop <
-                    50;
-                isAutoScrollEnabled = isAtBottom;
-
-                if (
-                    scrollTop === 0 &&
-                    oldestTimestamp &&
-                    !isFetchingHistory &&
-                    currentContainerId
-                ) {
-                    isFetchingHistory = true;
-                    const epochSecs = Math.floor(
-                        Date.parse(oldestTimestamp) / 1000,
-                    );
-
-                    try {
-                        const response = await fetch(
-                            `/containers/${currentContainerId}/logs/historical?until=${epochSecs}&limit=500`,
-                        );
-                        const pastLines = await response.json();
-
-                        if (pastLines && pastLines.length > 0) {
-                            const parsedPastEntries = [];
-                            pastLines.forEach((line) => {
-                                parsedPastEntries.push(parseDockerLine(line));
-                            });
-
-                            logBuffer = [...parsedPastEntries, ...logBuffer];
-                            oldestTimestamp = logBuffer[0].timestamp;
-
-                            logWindow.scrollTop = pastLines.length * ROW_HEIGHT;
-                            renderVirtualLogs();
-                        }
-                    } catch (err) {
-                        console.error(
-                            "Failed loading historical records batch:",
-                            err,
-                        );
-                    } finally {
-                        isFetchingHistory = false;
+            // Keyboard activation for rows / container items
+            virtualContent.addEventListener("keydown", (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                    const row = e.target.closest(".log-line");
+                    if (row) {
+                        e.preventDefault();
+                        row.click();
+                    }
+                }
+            });
+            containerList.addEventListener("keydown", (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                    const row = e.target.closest(".container-item");
+                    if (row) {
+                        e.preventDefault();
+                        row.click();
                     }
                 }
             });
 
-            searchFilter.addEventListener("input", (e) => {
-                searchQuery = e.target.value.toLowerCase();
-                renderVirtualLogs();
-            });
-
+            // ---------------------------------------------------------------
             loadContainers();
         </script>
     </body>

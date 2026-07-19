@@ -902,12 +902,36 @@
             // ---------------------------------------------------------------
             const ROW_HEIGHT = 26;
             const OVERSCAN = 8;
-            const MAX_BUFFER = 60000;
-            const TRIM_BATCH = 5000;
-            const HISTORY_PAGE_SIZE = 500;
-            // Escalating "look further back" offsets (seconds) used when a
-            // historical fetch comes back with nothing new. See loadOlderLogs().
-            const HISTORY_RETRY_OFFSETS = [0, 1, 30, 300, 3600, 86400];
+
+            // The sliding window: how many entries we keep in memory at once.
+            // This is a cache of a *window* of the timeline, not the timeline itself —
+            // Docker's own log store is still the only source of truth. Anything we
+            // evict here can always be re-fetched by time cursor later.
+            //
+            // Kept deliberately small: this is meant to be "near point / far point plus
+            // a bit of slack for smooth scrolling," not a growing archive. 3000 is
+            // roughly a couple of fetch batches plus margin on both sides of the
+            // viewport — evictIfNeeded() needs WINDOW_MAX to clear
+            // 2*VIEW_SAFETY_MARGIN + a typical fetch's worth of rows, or it never finds
+            // a safe side to trim and just keeps growing (which is what you were
+            // actually seeing with the old, too-generous numbers).
+            const WINDOW_MAX = 700;
+            const TRIM_BATCH = 150;
+            // How many entries away from the visible viewport is "safe" to evict.
+            // Never trim inside this margin so we don't yank content out from under
+            // whatever the user is currently looking at.
+            const VIEW_SAFETY_MARGIN = 80;
+
+            // Safety cap on how many lines a single historical fetch can return,
+            // regardless of how wide the time window ends up being. Kept comfortably
+            // below WINDOW_MAX so one very chatty window doesn't itself blow past the
+            // buffer cap the moment it lands.
+            const HISTORY_FETCH_CAP = 400;
+            // Expanding window widths (seconds) tried when a stretch of the timeline
+            // turns out quiet. 1m, 5m, 30m, 2h, 12h, 2d. See loadOlderLogs().
+            const HISTORY_WINDOW_WIDTHS_SEC = [
+                60, 300, 1800, 7200, 43200, 172800,
+            ];
             const SCROLL_TOP_THRESHOLD = 4;
             const MAX_RECONNECT_ATTEMPTS = 8;
 
@@ -925,13 +949,22 @@
             // ---------------------------------------------------------------
             let currentEventSource = null;
             let currentContainerId = null;
+            let currentContainerName = null;
             let nextEntryId = 1;
 
-            let logBuffer = [];
+            // The sliding window of currently-loaded entries, always sorted ascending
+            // by time. Grows at the head when you scroll up (history fetch), grows at
+            // the tail as logs stream in live. See evictIfNeeded() for how it shrinks.
+            let entries = [];
             let oldestTimestamp = null;
             let newestTimestamp = null;
             let isAutoScrollEnabled = true;
             let newLinesSincePause = 0;
+
+            // True only if we ever had to evict from the tail while the user wasn't
+            // following live (i.e. our copy of "now" may be behind the real "now").
+            // Jump-to-live uses this to decide between a cheap scroll vs. a full resync.
+            let tailTrimmedWhileDetached = false;
 
             let isFetchingHistory = false;
             let historyExhausted = false;
@@ -942,6 +975,11 @@
             let renderedLogCount = 0;
             let renderListNeedsRebuild = true;
             let lastAppendedDateKey = null;
+
+            // The actual entry objects currently at the edges of the rendered viewport.
+            // Eviction uses these (via indexOf) to figure out what's safe to drop.
+            let firstVisibleEntry = null;
+            let lastVisibleEntry = null;
 
             let reconnectAttempts = 0;
             let reconnectTimer = null;
@@ -977,12 +1015,12 @@
                             (c.id === currentContainerId ? " active" : "");
                         li.tabIndex = 0;
                         li.innerHTML = `
-                        <div class="container-info">
-                            <span class="status-dot ${stateClass}"></span>
-                            <span class="container-name">${escapeHtml(c.name)}</span>
-                        </div>
-                        <span class="state-tag ${stateClass}">${escapeHtml(c.state)}</span>
-                    `;
+                <div class="container-info">
+                    <span class="status-dot ${stateClass}"></span>
+                    <span class="container-name">${escapeHtml(c.name)}</span>
+                </div>
+                <span class="state-tag ${stateClass}">${escapeHtml(c.state)}</span>
+            `;
                         li.onclick = () => startLogStream(c.id, c.name, li);
                         containerList.appendChild(li);
                     });
@@ -1032,32 +1070,20 @@
 
                 let timestamp = null;
                 let message = cleanText;
-
-                // Use regex to extract a full RFC3339 timestamp with microseconds
-                const tsMatch = cleanText.match(
-                    /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z)\s/,
-                );
-                if (tsMatch) {
-                    timestamp = tsMatch[1];
-                    message = cleanText.slice(tsMatch[0].length);
-                } else {
-                    // fallback: keep old heuristic (space-separated)
-                    const spaceIndex = cleanText.indexOf(" ");
-                    if (spaceIndex !== -1) {
-                        const maybeTs = cleanText.substring(0, spaceIndex);
-                        if (maybeTs.includes("T") && maybeTs.endsWith("Z")) {
-                            timestamp = maybeTs;
-                            message = cleanText.substring(spaceIndex + 1);
-                        }
+                const spaceIndex = cleanText.indexOf(" ");
+                if (spaceIndex !== -1) {
+                    const maybeTs = cleanText.substring(0, spaceIndex);
+                    if (maybeTs.includes("T") && maybeTs.endsWith("Z")) {
+                        timestamp = maybeTs;
+                        message = cleanText.substring(spaceIndex + 1);
                     }
                 }
-
                 if (!timestamp) {
                     timestamp = new Date().toISOString();
                     message = cleanText;
                 }
-
                 message = message.replace(/\n+$/, "");
+
                 const level = detectLevel(message, isStderr);
 
                 return {
@@ -1093,9 +1119,9 @@
             }
 
             // ---------------------------------------------------------------
-            // Render-list (filtered logs + day separators), kept incrementally
-            // in sync so a scroll or a new streamed line almost never forces a
-            // full rebuild over the whole buffer.
+            // Render-list (filtered logs + day separators), kept incrementally in
+            // sync so a scroll or a new streamed line almost never forces a full
+            // rebuild over the whole window.
             // ---------------------------------------------------------------
             function formatFullDate(dateKey) {
                 const d = new Date(dateKey + "T00:00:00Z");
@@ -1125,8 +1151,8 @@
                 const list = [];
                 let lastDateKey = null;
                 let logCount = 0;
-                for (let i = 0; i < logBuffer.length; i++) {
-                    const entry = logBuffer[i];
+                for (let i = 0; i < entries.length; i++) {
+                    const entry = entries[i];
                     if (q && !entry.searchText.includes(q)) continue;
                     if (entry.dateKey !== lastDateKey) {
                         list.push({
@@ -1150,8 +1176,8 @@
                 return renderList;
             }
 
-            // Append one freshly-streamed entry onto the tail without
-            // re-scanning the whole buffer.
+            // Append one freshly-streamed entry onto the tail without re-scanning the
+            // whole window.
             function appendEntryToRenderList(entry) {
                 if (renderListNeedsRebuild) return; // will be rebuilt lazily on next read
                 if (searchQuery && !entry.searchText.includes(searchQuery))
@@ -1168,15 +1194,66 @@
                 renderedLogCount++;
             }
 
-            function trimBufferIfNeeded() {
-                if (logBuffer.length > MAX_BUFFER) {
-                    logBuffer.splice(0, TRIM_BATCH);
+            // ---------------------------------------------------------------
+            // Sliding-window eviction.
+            //
+            // Instead of always deleting the oldest entries (which fights you the
+            // moment you scroll up to read history while logs keep streaming), this
+            // looks at where the viewport actually is and trims whichever end is
+            // FARTHER from it — never the end the user is currently looking at.
+            //
+            // Returns a scrollTop delta (px) the caller should apply to stay visually
+            // anchored. 0 means either nothing was evicted, or the eviction happened
+            // below the viewport where no compensation is needed.
+            // ---------------------------------------------------------------
+            function evictIfNeeded() {
+                if (entries.length <= WINDOW_MAX) return 0;
+
+                let viewStartPos = 0;
+                let viewEndPos = entries.length - 1;
+                if (firstVisibleEntry) {
+                    const idx = entries.indexOf(firstVisibleEntry);
+                    if (idx !== -1) viewStartPos = idx;
+                }
+                if (lastVisibleEntry) {
+                    const idx = entries.indexOf(lastVisibleEntry);
+                    if (idx !== -1) viewEndPos = idx;
+                }
+
+                const spaceBefore = viewStartPos - VIEW_SAFETY_MARGIN;
+                const spaceAfter =
+                    entries.length - 1 - (viewEndPos + VIEW_SAFETY_MARGIN);
+
+                if (spaceBefore <= 0 && spaceAfter <= 0) return 0; // nothing safe to trim yet
+
+                if (spaceBefore >= spaceAfter) {
+                    // viewport is up near the head (reading history) — the tail has
+                    // more safe slack, so trim from the head side is wrong; trim from
+                    // the tail. Conversely if spaceAfter is bigger we trim the head.
+                    // (spaceBefore >= spaceAfter means the HEAD side has more slack,
+                    // i.e. the viewport is down near the tail — so we trim the head.)
+                    const removeCount = Math.min(TRIM_BATCH, spaceBefore);
+                    if (removeCount <= 0) return 0;
+                    const prevListLen = getRenderList().length;
+                    entries.splice(0, removeCount);
+                    if (entries.length) oldestTimestamp = entries[0].timestamp;
+                    historyExhausted = false; // Docker may still have more behind our new head
                     renderListNeedsRebuild = true;
-                    if (logBuffer[0]) oldestTimestamp = logBuffer[0].timestamp;
-                    // We only dropped OUR in-memory copy — Docker itself still
-                    // has this data, so if the user scrolls up again it should
-                    // be fetched fresh rather than reported as "no more history".
-                    historyExhausted = false;
+                    const removedRows = prevListLen - getRenderList().length;
+                    console.log(
+                        `[evict] trimmed ${removeCount} from HEAD (oldest) — entries now ${entries.length}, new oldestTimestamp=${oldestTimestamp}`,
+                    );
+                    return -removedRows * ROW_HEIGHT;
+                } else {
+                    const removeCount = Math.min(TRIM_BATCH, spaceAfter);
+                    if (removeCount <= 0) return 0;
+                    entries.splice(entries.length - removeCount, removeCount);
+                    tailTrimmedWhileDetached = true;
+                    renderListNeedsRebuild = true;
+                    console.log(
+                        `[evict] trimmed ${removeCount} from TAIL (newest) — entries now ${entries.length}`,
+                    );
+                    return 0; // below the viewport, nothing visually shifts
                 }
             }
 
@@ -1203,6 +1280,9 @@
                 virtualContent.style.transform = `translateY(${startIndex * ROW_HEIGHT}px)`;
 
                 let html = "";
+                let firstEntrySeen = null;
+                let lastEntrySeen = null;
+
                 for (let i = startIndex; i < endIndex; i++) {
                     const item = list[i];
                     if (!item) continue;
@@ -1213,6 +1293,9 @@
                     }
 
                     const entry = item.entry;
+                    if (!firstEntrySeen) firstEntrySeen = entry;
+                    lastEntrySeen = entry;
+
                     let rowClass = "log-line level-" + entry.level;
                     if (i % 2 !== 0) rowClass += " row-odd";
                     if (entry.id === selectedEntryId)
@@ -1222,18 +1305,23 @@
                         : "";
 
                     html += `
-                    <div class="${rowClass}" style="height:${ROW_HEIGHT}px" tabindex="0" onclick="handleVirtualLineClick(event, ${i})">
-                        <span class="log-timestamp" title="${entry.timestamp} UTC">${entry.timeShort}</span>
-                        <span class="log-level-tag">${levelLabel}</span>
-                        <span class="log-message">${escapeHtml(entry.message)}</span>
-                    </div>`;
+        <div class="${rowClass}" style="height:${ROW_HEIGHT}px" tabindex="0" onclick="handleVirtualLineClick(event, ${i})">
+            <span class="log-timestamp" title="${entry.timestamp} UTC">${entry.timeShort}</span>
+            <span class="log-level-tag">${levelLabel}</span>
+            <span class="log-message">${escapeHtml(entry.message)}</span>
+        </div>`;
                 }
+
                 virtualContent.innerHTML = html;
+                if (firstEntrySeen) {
+                    firstVisibleEntry = firstEntrySeen;
+                    lastVisibleEntry = lastEntrySeen;
+                }
                 updateStatusBar();
             }
 
             function updateStatusBar() {
-                const total = logBuffer.length;
+                const total = entries.length;
                 if (!currentContainerId) {
                     statusCountEl.textContent = "";
                     statusDividerEl.style.display = "none";
@@ -1241,9 +1329,9 @@
                 }
                 statusDividerEl.style.display = "inline";
                 if (searchQuery) {
-                    statusCountEl.textContent = `${renderedLogCount.toLocaleString()} / ${total.toLocaleString()} lines`;
+                    statusCountEl.textContent = `${renderedLogCount.toLocaleString()} / ${total.toLocaleString()} lines loaded`;
                 } else {
-                    statusCountEl.textContent = `${total.toLocaleString()} lines`;
+                    statusCountEl.textContent = `${total.toLocaleString()} lines loaded`;
                 }
             }
 
@@ -1301,6 +1389,12 @@
             }
 
             function jumpToLive() {
+                if (tailTrimmedWhileDetached) {
+                    // our copy of "now" may be stale (evicted while we were away) —
+                    // resync properly instead of scrolling to a lie
+                    restartStream(currentContainerId);
+                    return;
+                }
                 isAutoScrollEnabled = true;
                 newLinesSincePause = 0;
                 renderVirtualLogs();
@@ -1312,15 +1406,14 @@
             // ---------------------------------------------------------------
             // Historical backfill (scroll-to-top pagination)
             //
-            // Docker's `until` only has whole-second resolution, so two
-            // consecutive requests can land on the exact same second and come
-            // back with an overlapping (or identical) window. We defend
-            // against that two ways:
-            //   1. drop the one boundary line we already have, by comparing
-            //      the fetched batch's last entry against our current oldest
-            //   2. if a request still comes back with nothing NEW, step the
-            //      cursor further back (1s, 30s, 5m, 1h, 1d) and retry before
-            //      concluding we've truly reached the earliest logs Docker has
+            // Docker's `until` only has whole-second resolution, so two consecutive
+            // requests can land on the exact same second and come back with an
+            // overlapping (or identical) window. We defend against that two ways:
+            //   1. drop the one boundary line we already have, by comparing the
+            //      fetched batch's last entry against our current oldest
+            //   2. if a request still comes back with nothing NEW, step the cursor
+            //      further back (1s, 30s, 5m, 1h, 1d) and retry before concluding
+            //      we've truly reached the earliest logs Docker has
             // ---------------------------------------------------------------
             async function loadOlderLogs() {
                 if (
@@ -1336,42 +1429,63 @@
                 renderHistoryStatusBar();
 
                 const scrollTopBeforeFetch = logWindow.scrollTop;
-                const baseEpoch = Math.floor(
+                // The near point of the window: fixed at our current oldest loaded
+                // entry for this whole call. What moves is the far point (since),
+                // widening backward until we find something or run out of windows.
+                const untilEpoch = Math.floor(
                     Date.parse(oldestTimestamp) / 1000,
                 );
                 const containerId = currentContainerId;
                 let gotNew = false;
 
-                for (const offset of HISTORY_RETRY_OFFSETS) {
-                    const untilEpoch = baseEpoch - offset;
+                console.groupCollapsed(
+                    `[history] loadOlderLogs — oldestTimestamp=${oldestTimestamp} untilEpoch=${untilEpoch}`,
+                );
+
+                for (const windowSeconds of HISTORY_WINDOW_WIDTHS_SEC) {
+                    const sinceEpoch = untilEpoch - windowSeconds;
                     try {
-                        const res = await fetch(
-                            `/containers/${containerId}/logs/historical?until=${untilEpoch}&limit=${HISTORY_PAGE_SIZE}`,
-                        );
+                        const url = `/containers/${containerId}/logs/historical?since=${sinceEpoch}&until=${untilEpoch}&limit=${HISTORY_FETCH_CAP}`;
+                        const res = await fetch(url);
                         if (!res.ok) throw new Error(`HTTP ${res.status}`);
                         const rawLines = await res.json();
 
-                        // container switched while this was in flight
                         if (containerId !== currentContainerId) {
+                            console.log(
+                                `[history] window=${windowSeconds}s — container switched mid-flight, aborting`,
+                            );
+                            console.groupEnd();
                             isFetchingHistory = false;
-                            return;
+                            return; // container switched while this was in flight
                         }
 
                         let parsed = (rawLines || []).map(parseDockerLine);
+                        const rawCount = parsed.length;
+                        let droppedDuplicateBoundary = false;
 
-                        // drop an exact duplicate of the line we already have
-                        if (parsed.length && logBuffer.length) {
+                        if (parsed.length && entries.length) {
                             const last = parsed[parsed.length - 1];
-                            const headEntry = logBuffer[0];
+                            const headEntry = entries[0];
                             if (
                                 last.timestamp === headEntry.timestamp &&
                                 last.message === headEntry.message
                             ) {
                                 parsed = parsed.slice(0, -1);
+                                droppedDuplicateBoundary = true;
                             }
                         }
 
+                        console.log(
+                            `[history] window=${windowSeconds}s since=${sinceEpoch} until=${untilEpoch} -> raw=${rawCount} afterDedup=${parsed.length}` +
+                                (droppedDuplicateBoundary
+                                    ? " (dropped 1 duplicate boundary line)"
+                                    : ""),
+                        );
+
                         if (parsed.length > 0) {
+                            console.log(
+                                `[history] SUCCESS — prepending ${parsed.length} entries, new oldest will be ${parsed[0].timestamp}`,
+                            );
                             prependHistoricalEntries(
                                 parsed,
                                 scrollTopBeforeFetch,
@@ -1379,16 +1493,23 @@
                             gotNew = true;
                             break;
                         }
-                        // nothing new at this boundary — escalate and retry
+                        // quiet stretch — widen the window and try further back
                     } catch (err) {
                         console.error(
-                            "Failed loading historical records batch:",
+                            `[history] window=${windowSeconds}s FETCH FAILED:`,
                             err,
                         );
                         historyError = true;
                         break;
                     }
                 }
+
+                if (!gotNew && !historyError) {
+                    console.log(
+                        "[history] widened all the way to the largest window with no new data — marking historyExhausted=true.",
+                    );
+                }
+                console.groupEnd();
 
                 isFetchingHistory = false;
                 if (!gotNew && !historyError) {
@@ -1404,18 +1525,31 @@
 
             function prependHistoricalEntries(parsed, scrollTopBeforeFetch) {
                 const prevLength = getRenderList().length;
-                logBuffer = parsed.concat(logBuffer);
+                entries = parsed.concat(entries);
                 renderListNeedsRebuild = true;
-                const newList = getRenderList(); // forces the rebuild
+                const newList = getRenderList();
                 const addedRows = newList.length - prevLength;
-                oldestTimestamp = logBuffer[0].timestamp;
+                oldestTimestamp = entries[0].timestamp;
 
+                // IMPORTANT: resize the scrollable canvas BEFORE touching scrollTop.
+                // Setting scrollTop first gets silently clamped to the OLD (shorter)
+                // scrollHeight by the browser, which throws away the "stay anchored"
+                // adjustment and snaps the view back to the top after every fetch.
                 virtualCanvas.style.height = `${newList.length * ROW_HEIGHT}px`;
-                // keep the viewport visually anchored on what was already showing
                 logWindow.scrollTop =
                     scrollTopBeforeFetch + addedRows * ROW_HEIGHT;
                 renderVirtualLogs();
-                trimBufferIfNeeded();
+
+                // now that the window grew, see if the far (live) end needs pruning
+                const delta = evictIfNeeded();
+                if (delta !== 0) {
+                    virtualCanvas.style.height = `${getRenderList().length * ROW_HEIGHT}px`;
+                    logWindow.scrollTop = Math.max(
+                        0,
+                        logWindow.scrollTop + delta,
+                    );
+                    renderVirtualLogs();
+                }
             }
 
             function renderHistoryStatusBar() {
@@ -1444,9 +1578,9 @@
             // ---------------------------------------------------------------
             function isDuplicateOfRecent(entry) {
                 const checkDepth = 30;
-                const start = Math.max(0, logBuffer.length - checkDepth);
-                for (let i = logBuffer.length - 1; i >= start; i--) {
-                    const e = logBuffer[i];
+                const start = Math.max(0, entries.length - checkDepth);
+                for (let i = entries.length - 1; i >= start; i--) {
+                    const e = entries[i];
                     if (
                         e.timestamp === entry.timestamp &&
                         e.message === entry.message
@@ -1494,18 +1628,27 @@
                     if (!oldestTimestamp) oldestTimestamp = entry.timestamp;
                     newestTimestamp = entry.timestamp;
 
-                    logBuffer.push(entry);
+                    entries.push(entry);
                     appendEntryToRenderList(entry);
-                    trimBufferIfNeeded();
 
                     if (isAutoScrollEnabled) {
+                        evictIfNeeded(); // following live: safe to trim the head, no compensation needed
                         renderVirtualLogs();
                         logWindow.scrollTop = logWindow.scrollHeight;
                     } else {
-                        virtualCanvas.style.height = `${getRenderList().length * ROW_HEIGHT}px`;
+                        const delta = evictIfNeeded();
+                        if (delta !== 0) {
+                            logWindow.scrollTop = Math.max(
+                                0,
+                                logWindow.scrollTop + delta,
+                            );
+                            renderVirtualLogs();
+                        } else {
+                            virtualCanvas.style.height = `${getRenderList().length * ROW_HEIGHT}px`;
+                            updateStatusBar();
+                        }
                         newLinesSincePause++;
                         updateJumpToLiveButton();
-                        updateStatusBar();
                     }
                 };
 
@@ -1550,20 +1693,9 @@
             });
 
             // ---------------------------------------------------------------
-            // Selecting a container
+            // Selecting a container / (re)starting the stream
             // ---------------------------------------------------------------
-            function startLogStream(id, name, element) {
-                document
-                    .querySelectorAll(".container-item")
-                    .forEach((el) => el.classList.remove("active"));
-                element.classList.add("active");
-
-                containerTitle.innerText = name;
-                searchFilter.value = "";
-                searchQuery = "";
-                searchFilter.disabled = false;
-                closeDetailsModal();
-
+            function resetStreamState(id) {
                 if (reconnectTimer) {
                     clearTimeout(reconnectTimer);
                     reconnectTimer = null;
@@ -1571,15 +1703,18 @@
                 reconnectAttempts = 0;
 
                 currentContainerId = id;
-                logBuffer = [];
+                entries = [];
                 renderList = [];
                 renderedLogCount = 0;
                 renderListNeedsRebuild = true;
                 lastAppendedDateKey = null;
+                firstVisibleEntry = null;
+                lastVisibleEntry = null;
                 oldestTimestamp = null;
                 newestTimestamp = null;
                 isAutoScrollEnabled = true;
                 newLinesSincePause = 0;
+                tailTrimmedWhileDetached = false;
                 historyExhausted = false;
                 historyError = false;
                 isFetchingHistory = false;
@@ -1594,6 +1729,28 @@
                 updateStatusBar();
 
                 openSSE(id);
+            }
+
+            function startLogStream(id, name, element) {
+                document
+                    .querySelectorAll(".container-item")
+                    .forEach((el) => el.classList.remove("active"));
+                element.classList.add("active");
+
+                currentContainerName = name;
+                containerTitle.innerText = name;
+                searchFilter.value = "";
+                searchQuery = "";
+                searchFilter.disabled = false;
+                closeDetailsModal();
+
+                resetStreamState(id);
+            }
+
+            function restartStream(id) {
+                containerTitle.innerText =
+                    currentContainerName || containerTitle.innerText;
+                resetStreamState(id);
             }
 
             // ---------------------------------------------------------------
@@ -1652,9 +1809,9 @@
 
                 if (!activeIsJson) {
                     modalContent.innerHTML = `
-                        <div class="modal-note">Not structured JSON — showing raw output</div>
-                        <pre class="raw-json-view">${escapeHtml(activeEntry.message)}</pre>
-                    `;
+            <div class="modal-note">Not structured JSON — showing raw output</div>
+            <pre class="raw-json-view">${escapeHtml(activeEntry.message)}</pre>
+        `;
                     return;
                 }
 
@@ -1668,10 +1825,10 @@
                             activeParsedJson,
                         )) {
                             html += `
-                            <div class="field-row">
-                                <span class="field-key">${escapeHtml(key)}</span>
-                                <span class="field-value">${formatFieldValue(value)}</span>
-                            </div>`;
+                <div class="field-row">
+                    <span class="field-key">${escapeHtml(key)}</span>
+                    <span class="field-value">${formatFieldValue(value)}</span>
+                </div>`;
                         }
                     } else {
                         html += `<div class="field-row"><span class="field-value">${formatFieldValue(activeParsedJson)}</span></div>`;

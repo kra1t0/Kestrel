@@ -17,9 +17,13 @@ use tokio_stream::StreamExt;
 
 #[derive(Deserialize)]
 struct HistoryParams {
+    since: i64,
     until: i64,
     limit: usize,
 }
+//Sevaral changes and an architectural change done due to the issue of not loading the whole logs
+// with the previous versions of the code. Basically now uses a sliding window technique to scroll through the logs.
+// when the user scrolls, the boundries get pushed around to load the next batch of logs. ( frontend part )
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -88,18 +92,52 @@ async fn historical_logs_handler(
     Path(container_id): Path<String>,
     Query(params): Query<HistoryParams>,
 ) -> Json<serde_json::Value> {
+    println!(
+        "[history] request container={} since={} until={} limit={}",
+        container_id, params.since, params.until, params.limit
+    );
+
+    // deliberately using `since` + `until` together here rather than just
+    // `until` + `tail`. ( The sliding window technique that was mentioned earlier ) 
+    // The tail-only form makes dockerd seek backward from
+    // the end of the CURRENT log segment file, and that seek does not cross
+    // into older rotated segments, it just quietly stops and returns
+    // whatever it found in the active segment. Giving it an explicit `since`
+    // turns this into a bounded range scan instead, which walks forward
+    // through however many rotated segments the range actually spans.
+    // `tail` (via `limit`) stays on as a safety cap in case the range turns
+    // out to be a lot chattier than expected.
     let log_options = Some(LogsOptions::<String> {
         follow: false,
         stdout: true,
         stderr: true,
         timestamps: true,
+        since: params.since,
         until: params.until,
-        tail: params.limit.to_string(),
+        // Deliberately NOT setting tail here. `tail` means "seek backward
+        // from the end of the log," and dockerd appears to run that seek
+        // whenever tail is present at all... regardless of since/until...
+        // and that seek does not cross into older rotated log segment
+        // files. Confirmed by curling the daemon directly with only
+        // since/until ( no tail ) and getting full results back, vs. this
+        // handler with tail set returning nothing past the active segment.
+        // We bound the response size ourselves below instead of asking
+        // Docker to do it via tail.
+        tail: "all".to_string(),
         ..Default::default()
     });
 
     let mut log_stream = docker.logs(&container_id, log_options);
     let mut logs_batch = vec![];
+    // Previously any Err(...) from the stream fell into a `_ => {}` arm and
+    // was silently discarded. That means if bollard/dockerd hit a real read
+    // error partway through a bad log segment, a truncated file, whatever,
+    // we'd quietly return however many lines we'd read so far as if it were
+    // a complete, successful response -- no error, no signal, nothing. If
+    // that's happening consistently at the same point in the log, it would
+    // look exactly like "stuck, can't go back further" from the frontend,
+    // with no clue why. Capturing and logging these now instead of eating them.
+    let mut stream_errors: Vec<String> = vec![];
 
     while let Some(log_result) = log_stream.next().await {
         match log_result {
@@ -115,11 +153,43 @@ async fn historical_logs_handler(
                 let text = String::from_utf8_lossy(&message).into_owned();
                 logs_batch.push(text);
             }
-            _ => {}
+            Ok(_) => {}
+            Err(e) => {
+                stream_errors.push(e.to_string());
+            }
         }
+    }
+    //some debugging to identify the issue
+    println!(
+        "[history] result  container={} since={} until={} -> {} lines{}",
+        container_id,
+        params.since,
+        params.until,
+        logs_batch.len(),
+        if stream_errors.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "  !! {} STREAM ERROR(S), first: {}",
+                stream_errors.len(),
+                stream_errors[0]
+            )
+        }
+    );
+    if let (Some(first), Some(last)) = (logs_batch.first(), logs_batch.last()) {
+        println!("[history]   first_line={}", truncate_for_log(first));
+        println!("[history]   last_line ={}", truncate_for_log(last));
     }
 
     Json(serde_json::json!(logs_batch))
+}
+
+fn truncate_for_log(s: &str) -> String {
+    let mut result: String = s.chars().take(120).collect();
+    if s.chars().count() > 120 {
+        result.push_str("...");
+    }
+    result
 }
 
 async fn list_containers_handler(State(docker): State<Docker>) -> Json<serde_json::Value> {

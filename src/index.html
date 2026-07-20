@@ -307,8 +307,51 @@
             .connection-dot.state-error {
                 background: var(--error-red);
             }
+            .connection-dot.state-stopped {
+                background: var(--text-dim);
+            }
+            .connection-dot.state-removed {
+                background: var(--error-red);
+                animation: pulse-dot 1.4s infinite;
+            }
             .viewer-meta .divider {
                 color: var(--border-color);
+            }
+
+            .recreated-banner {
+                display: none;
+                align-items: center;
+                justify-content: space-between;
+                gap: 12px;
+                padding: 10px 24px;
+                background: var(--warn-bg);
+                border-bottom: 1px solid var(--warn-amber);
+                color: var(--warn-amber);
+                font-size: 0.82rem;
+            }
+            .recreated-banner-actions {
+                display: flex;
+                gap: 8px;
+                flex-shrink: 0;
+            }
+            .banner-btn {
+                background: transparent;
+                border: 1px solid currentColor;
+                color: inherit;
+                padding: 5px 12px;
+                border-radius: 6px;
+                cursor: pointer;
+                font-size: 0.78rem;
+                font-weight: 600;
+                font-family: inherit;
+            }
+            .banner-btn.primary {
+                background: var(--warn-amber);
+                color: #1f1305;
+                border-color: var(--warn-amber);
+            }
+            .banner-btn:hover {
+                opacity: 0.85;
             }
 
             #search-filter {
@@ -797,6 +840,23 @@
                     disabled
                 />
             </div>
+            <div id="recreated-banner" class="recreated-banner">
+                <span id="recreated-banner-text"></span>
+                <div class="recreated-banner-actions">
+                    <button
+                        class="banner-btn primary"
+                        onclick="confirmSwitchToRecreated()"
+                    >
+                        Switch to it
+                    </button>
+                    <button
+                        class="banner-btn"
+                        onclick="dismissRecreatedBanner()"
+                    >
+                        Dismiss
+                    </button>
+                </div>
+            </div>
             <div id="log-window">
                 <div id="empty-state" class="empty-state">
                     <div class="empty-state-icon">🦅</div>
@@ -892,6 +952,10 @@
             const jumpToLiveBtn = document.getElementById("jump-to-live");
             const jumpToLiveCount =
                 document.getElementById("jump-to-live-count");
+            const recreatedBanner = document.getElementById("recreated-banner");
+            const recreatedBannerText = document.getElementById(
+                "recreated-banner-text",
+            );
 
             const detailsModal = document.getElementById("details-modal");
             const modalContent = document.getElementById("modal-content");
@@ -1406,14 +1470,23 @@
             // ---------------------------------------------------------------
             // Historical backfill (scroll-to-top pagination)
             //
-            // Docker's `until` only has whole-second resolution, so two consecutive
-            // requests can land on the exact same second and come back with an
-            // overlapping (or identical) window. We defend against that two ways:
-            //   1. drop the one boundary line we already have, by comparing the
-            //      fetched batch's last entry against our current oldest
-            //   2. if a request still comes back with nothing NEW, step the cursor
-            //      further back (1s, 30s, 5m, 1h, 1d) and retry before concluding
-            //      we've truly reached the earliest logs Docker has
+            // This deliberately fetches a bounded [since, until] RANGE rather than
+            // "the last N lines before X". We tried the tail-based version first and
+            // it silently failed to read past whatever the currently-active log
+            // segment covers -- `tail` makes dockerd seek backward from the end of
+            // the log, and that seek does not cross into older rotated segment
+            // files. A `since`/`until` range scan does not need that seek at all, so
+            // it doesn't hit the same wall. Do not reintroduce a `tail` param here.
+            //
+            // The near point (`until`) is fixed at our current oldest loaded entry
+            // for the whole call. The far point (`since`) is what moves: we start
+            // with a narrow window and widen it backward (1m, 5m, 30m, 2h, 12h, 2d)
+            // whenever a window comes back empty, since log density is not uniform --
+            // a quiet stretch of the container's life can easily be wider than our
+            // starting window. Docker's `since`/`until` are whole-second resolution,
+            // so two consecutive calls can land on the same boundary second; we drop
+            // the one duplicate boundary line by comparing the fetched batch's last
+            // entry against our current oldest before prepending.
             // ---------------------------------------------------------------
             async function loadOlderLogs() {
                 if (
@@ -1590,7 +1663,7 @@
                 return false;
             }
 
-            function setConnectionState(state) {
+            function setConnectionState(state, detail) {
                 connectionState = state;
                 connectionDot.className = "connection-dot state-" + state;
                 const labels = {
@@ -1599,11 +1672,16 @@
                     live: "Live",
                     reconnecting: "Reconnecting…",
                     error: "Disconnected — click to retry",
+                    stopped: `Container ${detail || "stopped"}`,
+                    removed: "Container not found — click to re-check",
                 };
                 connectionLabel.textContent = labels[state] || "";
-                if (state === "error") {
+                if (state === "error" || state === "removed") {
                     connectionIndicator.classList.add("clickable");
-                    connectionIndicator.title = "Click to reconnect";
+                    connectionIndicator.title =
+                        state === "removed"
+                            ? "Click to re-check"
+                            : "Click to reconnect";
                 } else {
                     connectionIndicator.classList.remove("clickable");
                     connectionIndicator.title = "";
@@ -1655,7 +1733,17 @@
                 currentEventSource.onerror = (err) => {
                     console.error("SSE connection error:", err);
                     currentEventSource.close();
-                    scheduleReconnect(id);
+                    checkContainerStatus(id).then(() => {
+                        // checkContainerStatus already put us in "stopped" or "removed"
+                        // if that's what's actually going on -- don't also spin up the
+                        // blind reconnect loop on top of that.
+                        if (
+                            connectionState === "stopped" ||
+                            connectionState === "removed"
+                        )
+                            return;
+                        scheduleReconnect(id);
+                    });
                 };
             }
 
@@ -1684,6 +1772,10 @@
                     connectionState === "connecting"
                 )
                     return;
+                if (connectionState === "removed") {
+                    checkContainerStatus(currentContainerId);
+                    return;
+                }
                 reconnectAttempts = 0;
                 if (reconnectTimer) {
                     clearTimeout(reconnectTimer);
@@ -1691,6 +1783,135 @@
                 }
                 openSSE(currentContainerId);
             });
+
+            // ---------------------------------------------------------------
+            // Container lifecycle: is it still running, still there at all, or has it
+            // been recreated under a new ID (e.g. `docker compose down && up`, which
+            // keeps the container NAME but assigns a fresh one)? Polled periodically
+            // while a container is selected, and also checked immediately on any SSE
+            // error so a genuinely stopped/removed container gets an accurate status
+            // right away instead of cycling through reconnect attempts first.
+            // ---------------------------------------------------------------
+            const CONTAINER_STATUS_POLL_MS = 5000;
+            let statusPollTimer = null;
+            let recreatedCandidate = null; // { id, name } once a same-named replacement is found
+
+            function startStatusPolling(id) {
+                stopStatusPolling();
+                statusPollTimer = setInterval(
+                    () => checkContainerStatus(id),
+                    CONTAINER_STATUS_POLL_MS,
+                );
+            }
+
+            function stopStatusPolling() {
+                if (statusPollTimer) {
+                    clearInterval(statusPollTimer);
+                    statusPollTimer = null;
+                }
+            }
+
+            async function checkContainerStatus(id) {
+                if (id !== currentContainerId) return;
+                try {
+                    const res = await fetch(`/containers/${id}/status`);
+                    const info = await res.json();
+                    if (id !== currentContainerId) return; // switched while this was in flight
+
+                    if (info.exists === false) {
+                        handleContainerMissing();
+                    } else if (info.state && info.state !== "running") {
+                        handleContainerNotRunning(info.state);
+                    } else {
+                        handleContainerRunningAgain();
+                    }
+                } catch (err) {
+                    console.error("[status] poll failed:", err);
+                    // transient network hiccup -- leave state as-is, next poll retries
+                }
+            }
+
+            function stopSseQuietly() {
+                if (reconnectTimer) {
+                    clearTimeout(reconnectTimer);
+                    reconnectTimer = null;
+                }
+                if (currentEventSource) {
+                    currentEventSource.close();
+                    currentEventSource = null;
+                }
+            }
+
+            function handleContainerNotRunning(state) {
+                stopSseQuietly();
+                setConnectionState("stopped", state);
+            }
+
+            function handleContainerMissing() {
+                stopSseQuietly();
+                setConnectionState("removed");
+                if (recreatedCandidate) return; // already offered a switch
+                const name = currentContainerName;
+                findSameNamedContainer(name).then((match) => {
+                    if (!currentContainerId || currentContainerName !== name)
+                        return; // stale by the time this resolves
+                    if (match && match.id !== currentContainerId) {
+                        recreatedCandidate = match;
+                        showRecreatedBanner(match.name);
+                    }
+                });
+            }
+
+            function handleContainerRunningAgain() {
+                if (
+                    connectionState === "stopped" ||
+                    connectionState === "removed"
+                ) {
+                    hideRecreatedBanner();
+                    recreatedCandidate = null;
+                    reconnectAttempts = 0;
+                    openSSE(currentContainerId);
+                }
+            }
+
+            async function findSameNamedContainer(name) {
+                if (!name) return null;
+                try {
+                    const res = await fetch("/containers");
+                    if (!res.ok) return null;
+                    const containers = await res.json();
+                    if (!Array.isArray(containers)) return null;
+                    return containers.find((c) => c.name === name) || null;
+                } catch (err) {
+                    console.error("[status] lookup by name failed:", err);
+                    return null;
+                }
+            }
+
+            function showRecreatedBanner(name) {
+                recreatedBannerText.textContent = `"${name}" appears to have been recreated with a new container ID.`;
+                recreatedBanner.style.display = "flex";
+            }
+
+            function hideRecreatedBanner() {
+                recreatedBanner.style.display = "none";
+            }
+
+            function confirmSwitchToRecreated() {
+                if (!recreatedCandidate) return;
+                const { id, name } = recreatedCandidate;
+                recreatedCandidate = null;
+                hideRecreatedBanner();
+                currentContainerName = name;
+                containerTitle.innerText = name;
+                resetStreamState(id);
+                loadContainers(); // refresh the sidebar so the new id shows as active
+            }
+
+            function dismissRecreatedBanner() {
+                recreatedCandidate = null;
+                hideRecreatedBanner();
+            }
 
             // ---------------------------------------------------------------
             // Selecting a container / (re)starting the stream
@@ -1719,6 +1940,8 @@
                 historyError = false;
                 isFetchingHistory = false;
                 selectedEntryId = null;
+                recreatedCandidate = null;
+                hideRecreatedBanner();
 
                 emptyState.style.display = "none";
                 virtualCanvas.style.display = "block";
@@ -1729,6 +1952,7 @@
                 updateStatusBar();
 
                 openSSE(id);
+                startStatusPolling(id);
             }
 
             function startLogStream(id, name, element) {

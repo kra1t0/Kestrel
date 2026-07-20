@@ -1,18 +1,19 @@
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
+    http::StatusCode,
     response::{
         Html,
         sse::{Event, Sse},
     },
     routing::get,
 };
-use bollard::Docker;
 use bollard::container::LogsOptions;
+use bollard::{Docker, container::ListContainersOptions};
 use colored::*;
 use serde::Deserialize;
-use std::convert::Infallible;
 use std::error::Error;
+use std::{convert::Infallible, vec};
 use tokio_stream::StreamExt;
 
 #[derive(Deserialize)]
@@ -41,6 +42,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             "/containers/:id/logs/historical",
             get(historical_logs_handler),
         )
+        .route("/containers/:id/status", get(container_status_handler))
         .with_state(docker_client);
 
     //Server to localhost
@@ -98,7 +100,7 @@ async fn historical_logs_handler(
     );
 
     // deliberately using `since` + `until` together here rather than just
-    // `until` + `tail`. ( The sliding window technique that was mentioned earlier ) 
+    // `until` + `tail`. ( The sliding window technique that was mentioned earlier )
     // The tail-only form makes dockerd seek backward from
     // the end of the CURRENT log segment file, and that seek does not cross
     // into older rotated segments, it just quietly stops and returns
@@ -159,13 +161,26 @@ async fn historical_logs_handler(
             }
         }
     }
+
+    let total_in_range = logs_batch.len();
+    let was_capped = total_in_range > params.limit;
+    if was_capped {
+        //keep the most recent `limi` lines in this range
+        // which is closest to `until`, that's the end nearest to what's already
+        // loaded, so it stitches into the exisiting window without a gap...
+        let excess = total_in_range - params.limit;
+        logs_batch.drain(0..excess);
+    }
+
     //some debugging to identify the issue
     println!(
-        "[history] result  container={} since={} until={} -> {} lines{}",
+        "[history] result  container={} since={} until={} -> {} lines (of {} in range{}){}",
         container_id,
         params.since,
         params.until,
         logs_batch.len(),
+        total_in_range,
+        if was_capped { ", capped" } else { "" },
         if stream_errors.is_empty() {
             String::new()
         } else {
@@ -176,6 +191,7 @@ async fn historical_logs_handler(
             )
         }
     );
+
     if let (Some(first), Some(last)) = (logs_batch.first(), logs_batch.last()) {
         println!("[history]   first_line={}", truncate_for_log(first));
         println!("[history]   last_line ={}", truncate_for_log(last));
@@ -192,8 +208,26 @@ fn truncate_for_log(s: &str) -> String {
     result
 }
 
-async fn list_containers_handler(State(docker): State<Docker>) -> Json<serde_json::Value> {
-    let containers = docker.list_containers::<String>(None).await.unwrap();
+async fn list_containers_handler(
+    State(docker): State<Docker>,
+) -> (StatusCode, Json<serde_json::Value>) {
+    let containers = match docker.list_containers::<String>(None).await {
+        Ok(list) => list,
+        Err(e) => {
+            //previously this was a bare .unwrap(), Docker container restarts / permission issues,
+            // temporary unavailablities would take the whole server down, not just this request.
+            // Returning proper requests instead.
+
+            println!("[containers] failed to list containers: {}", e);
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({
+                    "error": "docker_unreachable",
+                    "message": e.to_string(),
+                })),
+            );
+        }
+    };
 
     let mut list = vec![];
     for c in containers {
@@ -205,13 +239,71 @@ async fn list_containers_handler(State(docker): State<Docker>) -> Json<serde_jso
         let state = c.state.unwrap_or_default();
 
         list.push(serde_json::json!({
-            "id":id,
-            "name":name.replace("/", ""),
-            "state":state
+            "id" : id,
+            "name": name.replace("/", ""),
+            "state": state
         }));
     }
 
-    Json(serde_json::json!(list))
+    (StatusCode::OK, Json(serde_json::json!(list)))
+}
+
+//used by the frontend to check whether the currently selected container is
+// still running / exists or has disappeared from a docker compose down && up
+// which recreates the container under a new ID even though the name stays the same.
+// Deliberately built on list_containers (all = true) rather than inspect_container,
+// same field-access pattern as list_containers_handler function above, which is already known to
+// compile and work in this env.
+async fn container_status_handler(
+    State(docker): State<Docker>,
+    Path(container_id): Path<String>,
+) -> (StatusCode, Json<serde_json::Value>) {
+    let list_options = Some(ListContainersOptions::<String> {
+        all: true,
+        ..Default::default()
+    });
+
+    let containers = match docker.list_containers(list_options).await {
+        Ok(list) => list,
+        Err(e) => {
+            println!("[status] failed to list containers: {}", e);
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({
+                    "id": container_id,
+                    "exists": false,
+                    "error": "docker_unreachable",
+                })),
+            );
+        }
+    };
+
+    let found = containers
+        .into_iter()
+        .find(|c| c.id.as_deref() == Some(container_id.as_str()));
+
+    let body = match found {
+        Some(c) => {
+            let name = c
+                .names
+                .and_then(|n| n.first().cloned())
+                .unwrap_or_else(|| "Unknown".to_string())
+                .replace("/", "");
+            let state = c.state.unwrap_or_default();
+            serde_json::json!({
+                "id": container_id,
+                "exists": true,
+                "state": state,
+                "name": name,
+            })
+        }
+        None => serde_json::json!({
+            "id": container_id,
+            "exists": false,
+        }),
+    };
+
+    (StatusCode::OK, Json(body))
 }
 
 async fn ui_dashboard_handler() -> Html<&'static str> {

@@ -514,6 +514,41 @@
                 white-space: nowrap;
             }
 
+            .gap-row {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 10px;
+                padding: 0 24px;
+                cursor: pointer;
+                color: var(--warn-amber);
+                font-size: 0.72rem;
+                font-weight: 600;
+                font-family:
+                    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+                    sans-serif;
+            }
+            .gap-row:hover {
+                background: var(--warn-bg);
+            }
+            .gap-row.loading {
+                pointer-events: none;
+                opacity: 0.6;
+            }
+            .gap-line {
+                flex: 1;
+                height: 1px;
+                background: repeating-linear-gradient(
+                    90deg,
+                    var(--warn-amber) 0 4px,
+                    transparent 4px 8px
+                );
+                opacity: 0.5;
+            }
+            .gap-label {
+                white-space: nowrap;
+            }
+
             /* Floating status pill for history pagination */
             .history-status-bar {
                 position: absolute;
@@ -594,6 +629,16 @@
             }
             .jump-to-live-btn:hover {
                 transform: translateX(-50%) translateY(-2px);
+            }
+            .jump-to-live-btn.catching-up {
+                cursor: default;
+                pointer-events: none;
+                opacity: 0.9;
+            }
+            .jtl-state {
+                display: flex;
+                align-items: center;
+                gap: 6px;
             }
 
             /* ============== MODAL ============== */
@@ -871,9 +916,19 @@
                 </div>
                 <div id="history-status-bar" class="history-status-bar"></div>
                 <button id="jump-to-live" class="jump-to-live-btn">
-                    <span>↓</span>
-                    <span id="jump-to-live-count"></span>
-                    <span>new logs</span>
+                    <span id="jtl-normal" class="jtl-state">
+                        <span>↓</span>
+                        <span id="jump-to-live-count"></span>
+                        <span>new logs</span>
+                    </span>
+                    <span
+                        id="jtl-catchup"
+                        class="jtl-state"
+                        style="display: none"
+                    >
+                        <span class="spinner"></span>
+                        <span>Catching up…</span>
+                    </span>
                 </button>
             </div>
         </div>
@@ -952,6 +1007,8 @@
             const jumpToLiveBtn = document.getElementById("jump-to-live");
             const jumpToLiveCount =
                 document.getElementById("jump-to-live-count");
+            const jtlNormal = document.getElementById("jtl-normal");
+            const jtlCatchup = document.getElementById("jtl-catchup");
             const recreatedBanner = document.getElementById("recreated-banner");
             const recreatedBannerText = document.getElementById(
                 "recreated-banner-text",
@@ -1039,6 +1096,7 @@
             let renderedLogCount = 0;
             let renderListNeedsRebuild = true;
             let lastAppendedDateKey = null;
+            let lastAppendedEntry = null;
 
             // The actual entry objects currently at the edges of the rendered viewport.
             // Eviction uses these (via indexOf) to figure out what's safe to drop.
@@ -1210,14 +1268,58 @@
                 return formatFullDate(dateKey);
             }
 
+            // Any two chronologically-adjacent loaded entries more than this far apart
+            // get flagged as a possible gap with a "load hidden logs" row, rather than
+            // silently rendering as if nothing happened in between. Only checked when
+            // not filtering by search -- a search filter hiding entries isn't a gap.
+            const GAP_THRESHOLD_SEC = 300;
+            // afterId:beforeId pairs we've already queried and confirmed genuinely
+            // empty (a real quiet stretch, not missing data), so they don't keep
+            // re-flagging themselves every rebuild.
+            let confirmedEmptyGaps = new Set();
+
+            function formatGapSpan(fromTs, toTs) {
+                const seconds = Math.max(
+                    0,
+                    Math.round((Date.parse(toTs) - Date.parse(fromTs)) / 1000),
+                );
+                if (seconds < 3600)
+                    return `~${Math.max(1, Math.round(seconds / 60))}m`;
+                if (seconds < 86400) return `~${(seconds / 3600).toFixed(1)}h`;
+                return `~${(seconds / 86400).toFixed(1)}d`;
+            }
+
             function rebuildRenderList() {
                 const q = searchQuery;
                 const list = [];
                 let lastDateKey = null;
+                let lastLogEntry = null;
                 let logCount = 0;
                 for (let i = 0; i < entries.length; i++) {
                     const entry = entries[i];
                     if (q && !entry.searchText.includes(q)) continue;
+
+                    if (!q && lastLogEntry) {
+                        const gapSec =
+                            (Date.parse(entry.timestamp) -
+                                Date.parse(lastLogEntry.timestamp)) /
+                            1000;
+                        const gapKey = `${lastLogEntry.id}:${entry.id}`;
+                        if (
+                            gapSec > GAP_THRESHOLD_SEC &&
+                            !confirmedEmptyGaps.has(gapKey)
+                        ) {
+                            list.push({
+                                type: "gap",
+                                afterId: lastLogEntry.id,
+                                beforeId: entry.id,
+                                fromTs: lastLogEntry.timestamp,
+                                toTs: entry.timestamp,
+                            });
+                            lastDateKey = entry.dateKey; // the gap row already conveys the jump
+                        }
+                    }
+
                     if (entry.dateKey !== lastDateKey) {
                         list.push({
                             type: "sep",
@@ -1227,11 +1329,13 @@
                         lastDateKey = entry.dateKey;
                     }
                     list.push({ type: "log", entry });
+                    lastLogEntry = entry;
                     logCount++;
                 }
                 renderList = list;
                 renderedLogCount = logCount;
                 lastAppendedDateKey = lastDateKey;
+                lastAppendedEntry = lastLogEntry;
                 renderListNeedsRebuild = false;
             }
 
@@ -1246,6 +1350,28 @@
                 if (renderListNeedsRebuild) return; // will be rebuilt lazily on next read
                 if (searchQuery && !entry.searchText.includes(searchQuery))
                     return;
+
+                if (!searchQuery && lastAppendedEntry) {
+                    const gapSec =
+                        (Date.parse(entry.timestamp) -
+                            Date.parse(lastAppendedEntry.timestamp)) /
+                        1000;
+                    const gapKey = `${lastAppendedEntry.id}:${entry.id}`;
+                    if (
+                        gapSec > GAP_THRESHOLD_SEC &&
+                        !confirmedEmptyGaps.has(gapKey)
+                    ) {
+                        renderList.push({
+                            type: "gap",
+                            afterId: lastAppendedEntry.id,
+                            beforeId: entry.id,
+                            fromTs: lastAppendedEntry.timestamp,
+                            toTs: entry.timestamp,
+                        });
+                        lastAppendedDateKey = entry.dateKey;
+                    }
+                }
+
                 if (entry.dateKey !== lastAppendedDateKey) {
                     renderList.push({
                         type: "sep",
@@ -1255,6 +1381,7 @@
                     lastAppendedDateKey = entry.dateKey;
                 }
                 renderList.push({ type: "log", entry });
+                lastAppendedEntry = entry;
                 renderedLogCount++;
             }
 
@@ -1356,6 +1483,17 @@
                         continue;
                     }
 
+                    if (item.type === "gap") {
+                        const span = formatGapSpan(item.fromTs, item.toTs);
+                        html += `
+            <div class="gap-row" style="height:${ROW_HEIGHT}px" onclick="loadGapEntries(${item.afterId}, ${item.beforeId}, event)">
+                <span class="gap-line"></span>
+                <span class="gap-label">${span} gap — click to load hidden logs</span>
+                <span class="gap-line"></span>
+            </div>`;
+                        continue;
+                    }
+
                     const entry = item.entry;
                     if (!firstEntrySeen) firstEntrySeen = entry;
                     lastEntrySeen = entry;
@@ -1405,6 +1543,74 @@
                 handleLineInspection(event, item.entry);
             }
 
+            // Fetches the exact [afterId, beforeId] range flagged by a gap row and
+            // splices the results into `entries` at the right position -- a precise,
+            // targeted fill rather than a guess at how many lines are missing.
+            async function loadGapEntries(afterId, beforeId, event) {
+                if (event) event.stopPropagation();
+                const rowEl = event ? event.currentTarget : null;
+                if (rowEl) rowEl.classList.add("loading");
+
+                const afterEntry = entries.find((e) => e.id === afterId);
+                const beforeEntry = entries.find((e) => e.id === beforeId);
+                if (!afterEntry || !beforeEntry || !currentContainerId) {
+                    if (rowEl) rowEl.classList.remove("loading");
+                    return;
+                }
+
+                const containerId = currentContainerId;
+                const sinceEpoch = Math.floor(
+                    Date.parse(afterEntry.timestamp) / 1000,
+                );
+                const untilEpoch =
+                    Math.floor(Date.parse(beforeEntry.timestamp) / 1000) + 1;
+
+                try {
+                    const res = await fetch(
+                        `/containers/${containerId}/logs/historical?since=${sinceEpoch}&until=${untilEpoch}&limit=${HISTORY_FETCH_CAP}`,
+                    );
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const rawLines = await res.json();
+                    if (containerId !== currentContainerId) return;
+
+                    let parsed = (rawLines || []).map(parseDockerLine);
+                    // Check against a window of entries around the gap, not just the
+                    // two exact boundary lines -- the same whole-second overlap issue
+                    // that affects backward paging can affect a gap fill too.
+                    const insertAt =
+                        entries.findIndex((e) => e.id === afterId) + 1;
+                    const nearbyWindow = entries.slice(
+                        Math.max(0, insertAt - 100),
+                        insertAt + 100,
+                    );
+                    const nearbySignatures = buildSignatureSet(nearbyWindow);
+                    parsed = parsed.filter(
+                        (e) => !nearbySignatures.has(signatureOf(e)),
+                    );
+
+                    console.log(
+                        `[gap] ${afterEntry.timestamp} .. ${beforeEntry.timestamp} -> ${parsed.length} hidden lines`,
+                    );
+
+                    if (parsed.length === 0) {
+                        // genuinely quiet stretch, not missing data -- stop flagging it
+                        confirmedEmptyGaps.add(`${afterId}:${beforeId}`);
+                        renderListNeedsRebuild = true;
+                        renderVirtualLogs();
+                        return;
+                    }
+
+                    entries.splice(insertAt, 0, ...parsed);
+                    renderListNeedsRebuild = true;
+                    renderVirtualLogs();
+                    evictIfNeeded();
+                    renderVirtualLogs();
+                } catch (err) {
+                    console.error("[gap] failed to load hidden logs:", err);
+                    if (rowEl) rowEl.classList.remove("loading");
+                }
+            }
+
             // ---------------------------------------------------------------
             // Scrolling: virtualization window + auto-scroll + backfill
             // ---------------------------------------------------------------
@@ -1424,9 +1630,16 @@
                     const atBottom = distanceFromBottom < 40;
 
                     if (atBottom && !isAutoScrollEnabled) {
-                        isAutoScrollEnabled = true;
-                        newLinesSincePause = 0;
-                        updateJumpToLiveButton();
+                        if (tailTrimmedWhileDetached) {
+                            // "bottom of what's loaded" isn't the same as "caught up to
+                            // live" once eviction has trimmed the tail -- bridge the
+                            // gap instead of silently gluing live data onto a stale end
+                            catchUpToLive();
+                        } else {
+                            isAutoScrollEnabled = true;
+                            newLinesSincePause = 0;
+                            updateJumpToLiveButton();
+                        }
                     } else if (!atBottom && isAutoScrollEnabled) {
                         isAutoScrollEnabled = false;
                         updateJumpToLiveButton();
@@ -1443,7 +1656,17 @@
             });
 
             function updateJumpToLiveButton() {
+                if (isCatchingUp) {
+                    jtlNormal.style.display = "none";
+                    jtlCatchup.style.display = "flex";
+                    jumpToLiveBtn.style.display = "flex";
+                    jumpToLiveBtn.classList.add("catching-up");
+                    return;
+                }
+                jumpToLiveBtn.classList.remove("catching-up");
+                jtlCatchup.style.display = "none";
                 if (!isAutoScrollEnabled && newLinesSincePause > 0) {
+                    jtlNormal.style.display = "flex";
                     jumpToLiveBtn.style.display = "flex";
                     jumpToLiveCount.textContent =
                         newLinesSincePause > 99 ? "99+" : newLinesSincePause;
@@ -1453,10 +1676,9 @@
             }
 
             function jumpToLive() {
+                if (isCatchingUp) return;
                 if (tailTrimmedWhileDetached) {
-                    // our copy of "now" may be stale (evicted while we were away) —
-                    // resync properly instead of scrolling to a lie
-                    restartStream(currentContainerId);
+                    catchUpToLive();
                     return;
                 }
                 isAutoScrollEnabled = true;
@@ -1466,6 +1688,105 @@
                 updateJumpToLiveButton();
             }
             jumpToLiveBtn.addEventListener("click", jumpToLive);
+
+            // Bridges the gap left behind when eviction had to trim the tail while we
+            // were up in history (see evictIfNeeded / tailTrimmedWhileDetached). Rather
+            // than resetting the view, this fetches forward from the newest entry we
+            // still have up to "now" in HISTORY_FETCH_CAP-sized chunks, so what lands
+            // on screen is actually contiguous instead of jumping straight to whatever
+            // SSE happens to deliver next.
+            const MAX_CATCHUP_ITERATIONS = 5;
+            let isCatchingUp = false;
+
+            async function catchUpToLive() {
+                if (isCatchingUp || !currentContainerId) return;
+
+                if (!newestTimestamp) {
+                    // nothing to bridge from -- just land at the bottom normally
+                    isAutoScrollEnabled = true;
+                    newLinesSincePause = 0;
+                    renderVirtualLogs();
+                    logWindow.scrollTop = logWindow.scrollHeight;
+                    updateJumpToLiveButton();
+                    return;
+                }
+
+                isCatchingUp = true;
+                updateJumpToLiveButton();
+
+                const containerId = currentContainerId;
+                let sinceEpoch = Math.floor(Date.parse(newestTimestamp) / 1000);
+                let reachedNow = false;
+
+                console.groupCollapsed(
+                    `[catchup] bridging gap from ${newestTimestamp}`,
+                );
+
+                for (let i = 0; i < MAX_CATCHUP_ITERATIONS; i++) {
+                    if (containerId !== currentContainerId) break;
+                    const nowEpoch = Math.floor(Date.now() / 1000) + 2; // small clock-skew buffer
+                    try {
+                        const res = await fetch(
+                            `/containers/${containerId}/logs/historical?since=${sinceEpoch}&until=${nowEpoch}&limit=${HISTORY_FETCH_CAP}`,
+                        );
+                        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                        const rawLines = await res.json();
+                        if (containerId !== currentContainerId) break;
+
+                        const parsed = (rawLines || []).map(parseDockerLine);
+                        console.log(
+                            `[catchup] since=${sinceEpoch} until=${nowEpoch} -> ${parsed.length} lines`,
+                        );
+
+                        if (parsed.length > 0) {
+                            appendCatchUpEntries(parsed);
+                            sinceEpoch = Math.floor(
+                                Date.parse(
+                                    parsed[parsed.length - 1].timestamp,
+                                ) / 1000,
+                            );
+                        }
+                        if (parsed.length < HISTORY_FETCH_CAP) {
+                            reachedNow = true; // this page wasn't full, so we've hit "now"
+                            break;
+                        }
+                        // page was full -- the gap is bigger than one fetch, keep going
+                    } catch (err) {
+                        console.error("[catchup] failed:", err);
+                        break;
+                    }
+                }
+                console.groupEnd();
+
+                if (containerId === currentContainerId) {
+                    if (reachedNow) {
+                        tailTrimmedWhileDetached = false;
+                    } else {
+                        console.log(
+                            "[catchup] gap was bigger than we could bridge in one pass — will resume next time you reach the bottom",
+                        );
+                    }
+                    evictIfNeeded();
+                    isCatchingUp = false;
+                    isAutoScrollEnabled = true;
+                    newLinesSincePause = 0;
+                    renderVirtualLogs();
+                    logWindow.scrollTop = logWindow.scrollHeight;
+                    updateJumpToLiveButton();
+                }
+            }
+
+            function appendCatchUpEntries(parsed) {
+                for (const entry of parsed) {
+                    // SSE may have already delivered some of this concurrently while we
+                    // were fetching -- skip anything already at the tail.
+                    if (isDuplicateOfRecent(entry)) continue;
+                    entries.push(entry);
+                }
+                if (entries.length)
+                    newestTimestamp = entries[entries.length - 1].timestamp;
+                renderListNeedsRebuild = true;
+            }
 
             // ---------------------------------------------------------------
             // Historical backfill (scroll-to-top pagination)
@@ -1534,24 +1855,26 @@
 
                         let parsed = (rawLines || []).map(parseDockerLine);
                         const rawCount = parsed.length;
-                        let droppedDuplicateBoundary = false;
+                        let droppedCount = 0;
 
                         if (parsed.length && entries.length) {
-                            const last = parsed[parsed.length - 1];
-                            const headEntry = entries[0];
-                            if (
-                                last.timestamp === headEntry.timestamp &&
-                                last.message === headEntry.message
-                            ) {
-                                parsed = parsed.slice(0, -1);
-                                droppedDuplicateBoundary = true;
-                            }
+                            // Check against a generous prefix of the current head, not
+                            // just entries[0] -- a whole burst of lines sharing one
+                            // floored second can overlap, not just the single boundary.
+                            const headSignatures = buildSignatureSet(
+                                entries.slice(0, 200),
+                            );
+                            const before = parsed.length;
+                            parsed = parsed.filter(
+                                (e) => !headSignatures.has(signatureOf(e)),
+                            );
+                            droppedCount = before - parsed.length;
                         }
 
                         console.log(
                             `[history] window=${windowSeconds}s since=${sinceEpoch} until=${untilEpoch} -> raw=${rawCount} afterDedup=${parsed.length}` +
-                                (droppedDuplicateBoundary
-                                    ? " (dropped 1 duplicate boundary line)"
+                                (droppedCount > 0
+                                    ? ` (dropped ${droppedCount} duplicate of current head)`
                                     : ""),
                         );
 
@@ -1647,8 +1970,28 @@
             }
 
             // ---------------------------------------------------------------
-            // Live stream (SSE) with reconnect + de-dup at the reconnect seam
+            // Dedup helpers
+            //
+            // A single "does the boundary line match?" check isn't enough: since/until
+            // are whole-second resolution, so a burst of several lines logged within
+            // the same second (e.g. a container's startup sequence) can all be inside
+            // one window. If a later fetch re-queries that same floored second -- which
+            // happens because `entries[0]` can shift to an earlier line still inside
+            // the same second -- a single-line check compares against the wrong line
+            // and misses the rest of the overlap entirely, letting a whole cluster get
+            // re-inserted. Building a real signature set of what's already nearby and
+            // filtering the whole fetched batch against it is the actual fix.
             // ---------------------------------------------------------------
+            function signatureOf(entry) {
+                return entry.timestamp + "|" + entry.message;
+            }
+
+            function buildSignatureSet(entryList) {
+                const set = new Set();
+                for (const e of entryList) set.add(signatureOf(e));
+                return set;
+            }
+
             function isDuplicateOfRecent(entry) {
                 const checkDepth = 30;
                 const start = Math.max(0, entries.length - checkDepth);
@@ -1688,6 +2031,9 @@
                 }
             }
 
+            // ---------------------------------------------------------------
+            // Live stream (SSE) with reconnect
+            // ---------------------------------------------------------------
             function openSSE(id) {
                 if (currentEventSource) currentEventSource.close();
                 setConnectionState(
@@ -1704,17 +2050,28 @@
                     if (isDuplicateOfRecent(entry)) return;
 
                     if (!oldestTimestamp) oldestTimestamp = entry.timestamp;
-                    newestTimestamp = entry.timestamp;
 
                     entries.push(entry);
                     appendEntryToRenderList(entry);
 
                     if (isAutoScrollEnabled) {
                         evictIfNeeded(); // following live: safe to trim the head, no compensation needed
+                        // entries[length-1] is safe to trust here since head-trims never
+                        // touch the tail, and we only ever tail-trim while NOT following
+                        newestTimestamp = entries.length
+                            ? entries[entries.length - 1].timestamp
+                            : entry.timestamp;
                         renderVirtualLogs();
                         logWindow.scrollTop = logWindow.scrollHeight;
                     } else {
                         const delta = evictIfNeeded();
+                        // IMPORTANT: re-derive from the real tail, not from `entry`.
+                        // If eviction just trimmed the tail, `entry` itself may already
+                        // be gone -- trusting it here is exactly what caused gaps to
+                        // silently appear once you scrolled back down.
+                        newestTimestamp = entries.length
+                            ? entries[entries.length - 1].timestamp
+                            : entry.timestamp;
                         if (delta !== 0) {
                             logWindow.scrollTop = Math.max(
                                 0,
@@ -1929,6 +2286,8 @@
                 renderedLogCount = 0;
                 renderListNeedsRebuild = true;
                 lastAppendedDateKey = null;
+                lastAppendedEntry = null;
+                confirmedEmptyGaps = new Set();
                 firstVisibleEntry = null;
                 lastVisibleEntry = null;
                 oldestTimestamp = null;
@@ -1968,12 +2327,6 @@
                 searchFilter.disabled = false;
                 closeDetailsModal();
 
-                resetStreamState(id);
-            }
-
-            function restartStream(id) {
-                containerTitle.innerText =
-                    currentContainerName || containerTitle.innerText;
                 resetStreamState(id);
             }
 

@@ -1,0 +1,52 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact_name: kestrel-linux-amd64
+            asset_name: kestrel-linux-amd64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact_name: kestrel.exe
+            asset_name: kestrel-windows-amd64.exe
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrx.target }}
+
+      - name: Build binary (Release mode)
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Rename artifact (Windows)
+        if: matrix.os == 'windows-latest'
+        run: cd target/${{ matrix.target }}/release
+          rename kestrel.exe ${{ matrix.asset.name }}
+
+      - name: Rename artifact (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: cd target/${{ matrix.target }}/release
+          mv kestrel ${{ matrix.asset.name }}
+
+      - name: Upload Binary to Github Release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: target/${{ matrix.target }}/release/${{ matrix.asset_name }}
+        env: GITHUB_TOKEN ${{ secrets.GITHUB_TOKEN}}

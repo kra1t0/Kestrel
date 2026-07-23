@@ -109,7 +109,64 @@
                 flex: 1;
                 overflow-y: auto;
                 padding: 16px;
+            }
+
+            .container-group {
+                margin-bottom: 6px;
+            }
+            .group-header {
+                width: 100%;
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                padding: 8px 6px;
+                background: transparent;
+                border: none;
+                color: var(--text-muted);
+                cursor: pointer;
+                font-size: 0.74rem;
+                font-weight: 700;
+                text-transform: uppercase;
+                letter-spacing: 0.04em;
+                border-radius: 6px;
+                font-family: inherit;
+                text-align: left;
+            }
+            .group-header:hover {
+                background: rgba(255, 255, 255, 0.04);
+                color: var(--text-light);
+            }
+            .group-icon {
+                display: flex;
+                align-items: center;
+                color: var(--accent-blue);
+                flex-shrink: 0;
+            }
+            .group-name {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .group-count {
+                color: var(--text-dim);
+                font-weight: 500;
+                flex-shrink: 0;
+            }
+            .group-chevron {
+                margin-left: auto;
+                flex-shrink: 0;
+                font-size: 0.7rem;
+                transition: transform 0.15s ease;
+            }
+            .container-group.collapsed .group-chevron {
+                transform: rotate(-90deg);
+            }
+            .group-items {
                 list-style: none;
+                padding-left: 2px;
+            }
+            .container-group.collapsed .group-items {
+                display: none;
             }
 
             .container-item {
@@ -854,7 +911,7 @@
                     ⟳
                 </button>
             </div>
-            <ul id="container-list"></ul>
+            <div id="container-list" class="container-list"></div>
         </div>
 
         <div id="viewer">
@@ -1116,49 +1173,134 @@
             // ---------------------------------------------------------------
             // Containers sidebar
             // ---------------------------------------------------------------
+            const GROUP_ICON_STACK = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>`;
+            const GROUP_ICON_BOX = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>`;
+
+            let containersLoadedOnce = false;
+            let lastContainersList = [];
+            const collapsedGroups = new Set();
+
             async function loadContainers() {
-                containerList.innerHTML = renderSkeletonItems(4);
+                //fetches /containers, shows a skeleton only on first load
+                // leaves the list alone on a backgroun-refresh failure
+                if (!containersLoadedOnce) {
+                    containerList.innerHTML = renderSkeletonItems(4);
+                }
                 try {
                     const res = await fetch("/containers");
                     if (!res.ok) throw new Error(`HTTP ${res.status}`);
                     const containers = await res.json();
-                    containerList.innerHTML = "";
-
-                    if (!containers || containers.length === 0) {
-                        containerList.innerHTML = `<li class="empty-state-small">No containers found</li>`;
-                        return;
-                    }
-
-                    containers.forEach((c) => {
-                        const li = document.createElement("li");
-                        const stateClass = stateToClass(c.state);
-                        li.className =
-                            "container-item" +
-                            (c.id === currentContainerId ? " active" : "");
-                        li.tabIndex = 0;
-                        li.innerHTML = `
-                <div class="container-info">
-                    <span class="status-dot ${stateClass}"></span>
-                    <span class="container-name">${escapeHtml(c.name)}</span>
-                </div>
-                <span class="state-tag ${stateClass}">${escapeHtml(c.state)}</span>
-            `;
-                        li.onclick = () => startLogStream(c.id, c.name, li);
-                        containerList.appendChild(li);
-                    });
+                    containersLoadedOnce = true;
+                    lastContainersList = Array.isArray(containers)
+                        ? containers
+                        : [];
+                    renderContainerGroups(lastContainersList);
                 } catch (err) {
                     console.error("Failed loading container list:", err);
-                    containerList.innerHTML = `<li class="empty-state-small error-text">Couldn't load containers.<br /><button class="link-btn" onclick="loadContainers()">Retry</button></li>`;
+                    // On the very first load, show the retry state. On a periodic
+                    // background refresh, leave whatever's already showing alone --
+                    // a transient hiccup shouldn't blank out a list the user is
+                    // actively looking at.
+                    if (!containersLoadedOnce) {
+                        containerList.innerHTML = `<div class="empty-state-small error-text">Couldn't load containers.<br /><button class="link-btn" onclick="loadContainers()">Retry</button></div>`;
+                    }
                 }
             }
 
+            function renderContainerGroups(containers) {
+                //Bucket the containers by project lvale vs standalone sorts groups...
+                if (!containers || containers.length === 0) {
+                    containerList.innerHTML = `<div class="empty-state-small">No containers found</div>`;
+                    return;
+                }
+
+                const groups = new Map(); // project name -> containers[]
+                const standalone = [];
+
+                for (const c of containers) {
+                    if (c.project) {
+                        if (!groups.has(c.project)) groups.set(c.project, []);
+                        groups.get(c.project).push(c);
+                    } else {
+                        standalone.push(c);
+                    }
+                }
+
+                const projectNames = Array.from(groups.keys()).sort((a, b) =>
+                    a.localeCompare(b),
+                );
+
+                let html = "";
+                for (const name of projectNames) {
+                    html += renderGroupHtml(
+                        name,
+                        groups.get(name),
+                        GROUP_ICON_STACK,
+                    );
+                }
+                if (standalone.length > 0) {
+                    html += renderGroupHtml(
+                        "All Containers",
+                        standalone,
+                        GROUP_ICON_BOX,
+                    );
+                }
+
+                containerList.innerHTML = html;
+            }
+
+            function renderGroupHtml(groupKey, list, iconSvg) {
+                //Builds the HTML for one collapsible group
+                const isCollapsed = collapsedGroups.has(groupKey);
+                let itemsHtml = "";
+                for (const c of list) {
+                    const stateClass = stateToClass(c.state);
+                    const isActive = c.id === currentContainerId;
+                    itemsHtml += `
+        <li class="container-item${isActive ? " active" : ""}" tabindex="0" data-id="${escapeHtml(c.id)}" data-name="${escapeHtml(c.name)}">
+            <div class="container-info">
+                <span class="status-dot ${stateClass}"></span>
+                <span class="container-name">${escapeHtml(c.name)}</span>
+            </div>
+            <span class="state-tag ${stateClass}">${escapeHtml(c.state)}</span>
+        </li>`;
+                }
+                return `
+    <div class="container-group${isCollapsed ? " collapsed" : ""}">
+        <button class="group-header" type="button" data-group-key="${escapeHtml(groupKey)}">
+            <span class="group-icon">${iconSvg}</span>
+            <span class="group-name">${escapeHtml(groupKey)}</span>
+            <span class="group-count">(${list.length})</span>
+            <span class="group-chevron">▾</span>
+        </button>
+        <ul class="group-items">${itemsHtml}</ul>
+    </div>`;
+            }
+
+            // Event delegation for both group-header collapse toggles and container
+            // selection, since the list is rebuilt wholesale on every refresh.
+            containerList.addEventListener("click", (e) => {
+                const header = e.target.closest(".group-header");
+                if (header) {
+                    const key = header.dataset.groupKey;
+                    if (collapsedGroups.has(key)) collapsedGroups.delete(key);
+                    else collapsedGroups.add(key);
+                    renderContainerGroups(lastContainersList); // re-render from cache, no refetch needed
+                    return;
+                }
+                const li = e.target.closest(".container-item");
+                if (li) startLogStream(li.dataset.id, li.dataset.name, li);
+            });
+
             function renderSkeletonItems(n) {
+                //loading placeholders
                 return Array.from({ length: n })
-                    .map(() => `<li class="container-item skeleton"></li>`)
+                    .map(() => `<div class="container-item skeleton"></div>`)
                     .join("");
             }
 
             function stateToClass(state) {
+                //maps Docker state string to a CSS class
                 switch ((state || "").toLowerCase()) {
                     case "running":
                         return "state-running";
@@ -1178,10 +1320,18 @@
                 .getElementById("refresh-containers-btn")
                 .addEventListener("click", loadContainers);
 
+            // Auto-refresh the sidebar so container state/lifecycle changes (started,
+            // stopped, recreated) show up without needing a manual click. More
+            // frequent than the periodic per-container status poll since this is one
+            // cheap request covering everything, not one per selected container.
+            const CONTAINER_LIST_REFRESH_MS = 30000;
+            setInterval(loadContainers, CONTAINER_LIST_REFRESH_MS);
+
             // ---------------------------------------------------------------
             // Parsing
             // ---------------------------------------------------------------
             function parseDockerLine(rawText) {
+                //splits raw SSE /  history line into {timestamp, message, level, ...}
                 let isStderr = false;
                 let cleanText = rawText;
 
@@ -1223,6 +1373,7 @@
             }
 
             function detectLevel(message, isStderr) {
+                //checks for [ERROR] / [WARN] ... etc.. out of the message text
                 const head = message.slice(0, 24).toUpperCase();
                 if (/(^|\W)(CRITICAL|FATAL|PANIC)(\W|$)/.test(head))
                     return "critical";
@@ -1234,6 +1385,7 @@
             }
 
             function escapeHtml(text) {
+                //HTML-escapes text before it goes into innerHTML
                 return text
                     .replace(/&/g, "&amp;")
                     .replace(/</g, "&lt;")
@@ -1246,6 +1398,7 @@
             // rebuild over the whole window.
             // ---------------------------------------------------------------
             function formatFullDate(dateKey) {
+                //builds "Today - Jul 21" day seperatorss
                 const d = new Date(dateKey + "T00:00:00Z");
                 return d.toLocaleDateString(undefined, {
                     weekday: "short",
@@ -1257,6 +1410,7 @@
             }
 
             function formatDateLabel(dateKey) {
+                //actually this is the one that builds day seperators, formatFullDate is the helper
                 const todayKey = new Date().toISOString().slice(0, 10);
                 const yestKey = new Date(Date.now() - 86400000)
                     .toISOString()
@@ -1279,6 +1433,7 @@
             let confirmedEmptyGaps = new Set();
 
             function formatGapSpan(fromTs, toTs) {
+                //turns millisecond delta into "~5.8" for gap rows..
                 const seconds = Math.max(
                     0,
                     Math.round((Date.parse(toTs) - Date.parse(fromTs)) / 1000),
@@ -1290,6 +1445,7 @@
             }
 
             function rebuildRenderList() {
+                // full rebuild / filters by search, inserts day seperators and gap rows..
                 const q = searchQuery;
                 const list = [];
                 let lastDateKey = null;
@@ -1340,6 +1496,7 @@
             }
 
             function getRenderList() {
+                //returns the cached list, rebuilding only if flagged dirty
                 if (renderListNeedsRebuild) rebuildRenderList();
                 return renderList;
             }
@@ -1347,6 +1504,7 @@
             // Append one freshly-streamed entry onto the tail without re-scanning the
             // whole window.
             function appendEntryToRenderList(entry) {
+                //incremental append for one new live line, aboids a rebuild per msg
                 if (renderListNeedsRebuild) return; // will be rebuilt lazily on next read
                 if (searchQuery && !entry.searchText.includes(searchQuery))
                     return;
@@ -1398,6 +1556,7 @@
             // below the viewport where no compensation is needed.
             // ---------------------------------------------------------------
             function evictIfNeeded() {
+                //the sliding window trim that's mentioned above
                 if (entries.length <= WINDOW_MAX) return 0;
 
                 let viewStartPos = 0;
@@ -1452,6 +1611,8 @@
             // Virtualized rendering
             // ---------------------------------------------------------------
             function renderVirtualLogs() {
+                // the actual virtual-scroll paint - comuptes visible row range, builds their HTML, updates canvas height..
+
                 const list = getRenderList();
                 const total = list.length;
 
@@ -1523,6 +1684,7 @@
             }
 
             function updateStatusBar() {
+                // the "N lines loaded text at the top of the window / page"
                 const total = entries.length;
                 if (!currentContainerId) {
                     statusCountEl.textContent = "";
@@ -1538,6 +1700,7 @@
             }
 
             function handleVirtualLineClick(event, renderIndex) {
+                //row clicks -> inspector modal
                 const item = getRenderList()[renderIndex];
                 if (!item || item.type !== "log") return;
                 handleLineInspection(event, item.entry);
@@ -1547,6 +1710,7 @@
             // splices the results into `entries` at the right position -- a precise,
             // targeted fill rather than a guess at how many lines are missing.
             async function loadGapEntries(afterId, beforeId, event) {
+                // fetches exactly the since and until a gap row represents and splices it in between..
                 if (event) event.stopPropagation();
                 const rowEl = event ? event.currentTarget : null;
                 if (rowEl) rowEl.classList.add("loading");
@@ -1656,6 +1820,7 @@
             });
 
             function updateJumpToLiveButton() {
+                //toggles the button between "N new logs" and "Catching up"
                 if (isCatchingUp) {
                     jtlNormal.style.display = "none";
                     jtlCatchup.style.display = "flex";
@@ -1676,6 +1841,7 @@
             }
 
             function jumpToLive() {
+                //click handler - routes to catchUpToLive if there is a known gap, else it scrolls..
                 if (isCatchingUp) return;
                 if (tailTrimmedWhileDetached) {
                     catchUpToLive();
@@ -1699,6 +1865,7 @@
             let isCatchingUp = false;
 
             async function catchUpToLive() {
+                //forward fetches from your last known line to "now" in pages, bridging an eviction caused gap..
                 if (isCatchingUp || !currentContainerId) return;
 
                 if (!newestTimestamp) {
@@ -1777,6 +1944,7 @@
             }
 
             function appendCatchUpEntries(parsed) {
+                // de duplicate safe append used by the above
                 for (const entry of parsed) {
                     // SSE may have already delivered some of this concurrently while we
                     // were fetching -- skip anything already at the tail.
@@ -1810,6 +1978,7 @@
             // entry against our current oldest before prepending.
             // ---------------------------------------------------------------
             async function loadOlderLogs() {
+                // the near point / far point window fetch wit expanding widths, the core backward pagination logic..
                 if (
                     isFetchingHistory ||
                     historyExhausted ||
@@ -1915,11 +2084,13 @@
             }
 
             function retryLoadOlderLogs() {
+                // retry button handler after a failed fetch
                 historyError = false;
                 loadOlderLogs();
             }
 
             function prependHistoricalEntries(parsed, scrollTopBeforeFetch) {
+                //splices a successful batch onto the head, keeps scroll position anchored..
                 const prevLength = getRenderList().length;
                 entries = parsed.concat(entries);
                 renderListNeedsRebuild = true;
@@ -1949,6 +2120,7 @@
             }
 
             function renderHistoryStatusBar() {
+                // the "Loading.. / beginning of avaialble logs"
                 if (isFetchingHistory) {
                     historyStatusBar.style.display = "flex";
                     historyStatusBar.className =
@@ -1983,16 +2155,19 @@
             // filtering the whole fetched batch against it is the actual fix.
             // ---------------------------------------------------------------
             function signatureOf(entry) {
+                //related to the buildSignatureSet()
                 return entry.timestamp + "|" + entry.message;
             }
 
             function buildSignatureSet(entryList) {
+                //the timestamp, message fingerprinting used to filter overlapping batches..
                 const set = new Set();
                 for (const e of entryList) set.add(signatureOf(e));
                 return set;
             }
 
             function isDuplicateOfRecent(entry) {
+                // cheap cehck against the last ~30 entriesm used on the live/tail side..
                 const checkDepth = 30;
                 const start = Math.max(0, entries.length - checkDepth);
                 for (let i = entries.length - 1; i >= start; i--) {
@@ -2007,6 +2182,7 @@
             }
 
             function setConnectionState(state, detail) {
+                //updates the connection dot and label
                 connectionState = state;
                 connectionDot.className = "connection-dot state-" + state;
                 const labels = {
@@ -2035,6 +2211,7 @@
             // Live stream (SSE) with reconnect
             // ---------------------------------------------------------------
             function openSSE(id) {
+                // opens the EventSource, wires onmessage / onerror
                 if (currentEventSource) currentEventSource.close();
                 setConnectionState(
                     reconnectAttempts > 0 ? "reconnecting" : "connecting",
@@ -2105,6 +2282,7 @@
             }
 
             function scheduleReconnect(id) {
+                //exponential backoff reconnnect after a drop
                 if (reconnectTimer) return;
                 reconnectAttempts++;
                 if (reconnectAttempts > MAX_RECONNECT_ATTEMPTS) {
@@ -2154,6 +2332,7 @@
             let recreatedCandidate = null; // { id, name } once a same-named replacement is found
 
             function startStatusPolling(id) {
+                //the 5s inerval against /containers/:id/status
                 stopStatusPolling();
                 statusPollTimer = setInterval(
                     () => checkContainerStatus(id),
@@ -2162,6 +2341,7 @@
             }
 
             function stopStatusPolling() {
+                // related to the startStatusPolling()
                 if (statusPollTimer) {
                     clearInterval(statusPollTimer);
                     statusPollTimer = null;
@@ -2169,6 +2349,7 @@
             }
 
             async function checkContainerStatus(id) {
+                //one poll cycle, branches to the three handlers below
                 if (id !== currentContainerId) return;
                 try {
                     const res = await fetch(`/containers/${id}/status`);
@@ -2189,6 +2370,7 @@
             }
 
             function stopSseQuietly() {
+                //tear down SSE + reconnect timer without touching UI state..
                 if (reconnectTimer) {
                     clearTimeout(reconnectTimer);
                     reconnectTimer = null;
@@ -2200,11 +2382,13 @@
             }
 
             function handleContainerNotRunning(state) {
+                //status check outcome
                 stopSseQuietly();
                 setConnectionState("stopped", state);
             }
 
             function handleContainerMissing() {
+                //status check outcome
                 stopSseQuietly();
                 setConnectionState("removed");
                 if (recreatedCandidate) return; // already offered a switch
@@ -2220,6 +2404,7 @@
             }
 
             function handleContainerRunningAgain() {
+                //status check outcome
                 if (
                     connectionState === "stopped" ||
                     connectionState === "removed"
@@ -2232,6 +2417,7 @@
             }
 
             async function findSameNamedContainer(name) {
+                //looks up /containers for a same-named replacement..
                 if (!name) return null;
                 try {
                     const res = await fetch("/containers");
@@ -2246,15 +2432,18 @@
             }
 
             function showRecreatedBanner(name) {
+                //that banner's UI plumbing.
                 recreatedBannerText.textContent = `"${name}" appears to have been recreated with a new container ID.`;
                 recreatedBanner.style.display = "flex";
             }
 
             function hideRecreatedBanner() {
+                //that banner's UI plumbing.
                 recreatedBanner.style.display = "none";
             }
 
             function confirmSwitchToRecreated() {
+                //that banner's UI plumbing.
                 if (!recreatedCandidate) return;
                 const { id, name } = recreatedCandidate;
                 recreatedCandidate = null;
@@ -2266,6 +2455,7 @@
             }
 
             function dismissRecreatedBanner() {
+                //that banner's UI plumbing.
                 recreatedCandidate = null;
                 hideRecreatedBanner();
             }
@@ -2274,6 +2464,8 @@
             // Selecting a container / (re)starting the stream
             // ---------------------------------------------------------------
             function resetStreamState(id) {
+                //the full reset when a container selected or reselected : clears buffers
+                // flags, and starts SSE + polling
                 if (reconnectTimer) {
                     clearTimeout(reconnectTimer);
                     reconnectTimer = null;
@@ -2315,6 +2507,7 @@
             }
 
             function startLogStream(id, name, element) {
+                //click handler on a sidebar item, sets active styling then calls resetStreamState..
                 document
                     .querySelectorAll(".container-item")
                     .forEach((el) => el.classList.remove("active"));
@@ -2343,6 +2536,7 @@
             // Details modal
             // ---------------------------------------------------------------
             function handleLineInspection(event, entry) {
+                //opens the modal for a clicked line, detects JSON vs plain text..
                 event.stopPropagation();
                 selectedEntryId = entry.id;
                 activeEntry = entry;
@@ -2364,6 +2558,7 @@
             }
 
             function renderModalHeader() {
+                //header ( level badge, timestamp ) and body
                 const badge = document.getElementById("modal-level-badge");
                 const ts = document.getElementById("modal-timestamp");
                 const meta =
@@ -2382,6 +2577,7 @@
             }
 
             function renderModalContent() {
+                //header ( level badge, timestamp ) and body
                 if (!activeEntry) return;
 
                 if (!activeIsJson) {
@@ -2418,6 +2614,7 @@
             }
 
             function formatFieldValue(value) {
+                //value coloring for the fields tab / JSON syntax highlighting for a row
                 if (value === null)
                     return `<span class="json-null">null</span>`;
                 if (typeof value === "boolean")
@@ -2430,6 +2627,7 @@
             }
 
             function syntaxHighlightJson(obj) {
+                //value coloring for the fields tab / JSON syntax highlighting for a row
                 const json = JSON.stringify(obj, null, 2);
                 const escaped = escapeHtml(json);
                 return escaped.replace(
@@ -2451,6 +2649,7 @@
             }
 
             function switchModalTab(tabName) {
+                //tab switching
                 currentTab = tabName;
                 document
                     .getElementById("tab-fields")
@@ -2462,6 +2661,7 @@
             }
 
             function copyActiveText() {
+                //clipboard copy
                 if (!activeEntry) return;
                 navigator.clipboard
                     .writeText(activeEntry.message)
@@ -2477,6 +2677,7 @@
             }
 
             function positionModal(clientX, clientY) {
+                //cursor relative positionning
                 const modalW = 480,
                     modalH = 460;
                 let top = clientY + 12;
@@ -2492,6 +2693,7 @@
             }
 
             function closeDetailsModal() {
+                // teardown
                 detailsModal.style.display = "none";
                 selectedEntryId = null;
                 renderVirtualLogs();

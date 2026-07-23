@@ -238,10 +238,19 @@ async fn list_containers_handler(
         let id = c.id.unwrap_or_default();
         let state = c.state.unwrap_or_default();
 
+        //for the docker compose projects.
+
+        let project = c
+            .labels
+            .as_ref()
+            .and_then(|labels| labels.get("com.docker.compose.project"))
+            .cloned();
+
         list.push(serde_json::json!({
             "id" : id,
             "name": name.replace("/", ""),
-            "state": state
+            "state": state,
+            "project": project,
         }));
     }
 

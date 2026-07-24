@@ -61,11 +61,9 @@ docker compose up -d
 
 ```bash
 # On Linux
-chmod +x kestrel
-./kestrel
+chmod +x Kestrel
+./Kestrel
 
-# On Windows
-.\kestrel.exe
 ```
 
 4. Open `http://localhost:3000` in your browser.

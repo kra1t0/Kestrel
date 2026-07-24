@@ -3,7 +3,7 @@
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title></title>Kestrel Dashboard</title>
+        <title>Kestrel Dashboard</title>
         <style>
             :root {
                 --bg-main: #0b0f19;
@@ -27,6 +27,9 @@
                 --info-blue: #38bdf8;
                 --debug-dim: #6b7280;
                 --live-green: #10b981;
+            }
+            html {
+                overflow-y: scroll;
             }
 
             * {
@@ -107,7 +110,7 @@
 
             #container-list {
                 flex: 1;
-                overflow-y: auto;
+                overflow-y: scroll;
                 padding: 16px;
             }
 
@@ -428,7 +431,7 @@
 
             #log-window {
                 flex: 1;
-                overflow-y: auto;
+                overflow-y: scroll;
                 overflow-x: hidden;
                 padding: 8px 0;
                 font-family: "JetBrains Mono", "Fira Code", monospace;
@@ -817,7 +820,7 @@
 
             .modal-body {
                 flex: 1;
-                overflow-y: auto;
+                overflow-y: scroll;
                 padding: 16px;
                 font-family: inherit;
             }
@@ -902,7 +905,7 @@
     <body>
         <div id="sidebar">
             <div id="sidebar-header">
-                <!--<span class="brand">Kestrel</span>-->
+                <span class="brand">Kestrel</span>
                 <button
                     class="icon-btn"
                     id="refresh-containers-btn"
@@ -961,7 +964,7 @@
             </div>
             <div id="log-window">
                 <div id="empty-state" class="empty-state">
-                    <!--<div class="empty-state-icon"></div>-->
+                    <div class="empty-state-icon"></div>
                     <div class="empty-state-title">No container selected</div>
                     <div class="empty-state-sub">
                         Pick a container on the left to start streaming its
@@ -1612,7 +1615,6 @@
             // ---------------------------------------------------------------
             function renderVirtualLogs() {
                 // the actual virtual-scroll paint - comuptes visible row range, builds their HTML, updates canvas height..
-
                 const list = getRenderList();
                 const total = list.length;
 
@@ -1709,8 +1711,19 @@
             // Fetches the exact [afterId, beforeId] range flagged by a gap row and
             // splices the results into `entries` at the right position -- a precise,
             // targeted fill rather than a guess at how many lines are missing.
+            const gapsInFlight = new Set(); // "afterId:beforeId" keys currently being fetched
+
             async function loadGapEntries(afterId, beforeId, event) {
                 // fetches exactly the since and until a gap row represents and splices it in between..
+                const gapKey = `${afterId}:${beforeId}`;
+                if (gapsInFlight.has(gapKey)) {
+                    console.log(
+                        `[gap] ${gapKey} already loading — ignoring duplicate trigger`,
+                    );
+                    return;
+                }
+                gapsInFlight.add(gapKey);
+
                 if (event) event.stopPropagation();
                 const rowEl = event ? event.currentTarget : null;
                 if (rowEl) rowEl.classList.add("loading");
@@ -1719,6 +1732,7 @@
                 const beforeEntry = entries.find((e) => e.id === beforeId);
                 if (!afterEntry || !beforeEntry || !currentContainerId) {
                     if (rowEl) rowEl.classList.remove("loading");
+                    gapsInFlight.delete(gapKey);
                     return;
                 }
 
@@ -1758,7 +1772,7 @@
 
                     if (parsed.length === 0) {
                         // genuinely quiet stretch, not missing data -- stop flagging it
-                        confirmedEmptyGaps.add(`${afterId}:${beforeId}`);
+                        confirmedEmptyGaps.add(gapKey);
                         renderListNeedsRebuild = true;
                         renderVirtualLogs();
                         return;
@@ -1772,6 +1786,8 @@
                 } catch (err) {
                     console.error("[gap] failed to load hidden logs:", err);
                     if (rowEl) rowEl.classList.remove("loading");
+                } finally {
+                    gapsInFlight.delete(gapKey);
                 }
             }
 
@@ -2084,7 +2100,6 @@
             }
 
             function retryLoadOlderLogs() {
-                // retry button handler after a failed fetch
                 historyError = false;
                 loadOlderLogs();
             }
@@ -2332,8 +2347,7 @@
             let recreatedCandidate = null; // { id, name } once a same-named replacement is found
 
             function startStatusPolling(id) {
-                //the 5s inerval against /containers/:id/status
-                stopStatusPolling();
+                //the 5s inerval against /containers/:id/status                stopStatusPolling();
                 statusPollTimer = setInterval(
                     () => checkContainerStatus(id),
                     CONTAINER_STATUS_POLL_MS,

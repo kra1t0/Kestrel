@@ -22,12 +22,6 @@ jobs:
             artifact_name: kestrel-linux-amd64
             asset_name: kestrel-linux-amd64
 
-          # Windows x86_64 EXE Binary
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            artifact_name: kestrel.exe
-            asset_name: kestrel-windows-amd64.exe
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -39,12 +33,6 @@ jobs:
 
       - name: Build binary (Release mode)
         run: cargo build --release --target ${{ matrix.target }}
-
-      - name: Rename artifact (Windows)
-        if: matrix.os == 'windows-latest'
-        run: |
-          cd target/${{ matrix.target }}/release
-          rename kestrel.exe ${{ matrix.asset_name }}
 
       - name: Rename artifact (Linux)
         if: matrix.os == 'ubuntu-latest'

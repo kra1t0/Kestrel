@@ -1,4 +1,5 @@
 # Kestrel
+<img width="959" height="485" alt="Kestrel docker logging dashboard" src="https://github.com/user-attachments/assets/cc857ec5-3b97-417e-8067-266b29f6ba82" />
 
 > A stateless, zero-storage Docker log viewer and container dashboard focused on real-time observability.
 

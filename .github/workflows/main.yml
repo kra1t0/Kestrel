@@ -19,8 +19,8 @@ jobs:
           # Linux x86_64 ELF Binary
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            artifact_name: kestrel-linux-amd64
-            asset_name: kestrel-linux-amd64
+            artifact_name: Kestrel-linux-amd64
+            asset_name: Kestrel-linux-amd64
 
     steps:
       - name: Checkout repository
@@ -38,7 +38,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: |
           cd target/${{ matrix.target }}/release
-          mv kestrel ${{ matrix.asset_name }}
+          mv Kestrel ${{ matrix.asset_name }}
 
       - name: Upload Binary to GitHub Release
         uses: softprops/action-gh-release@v1

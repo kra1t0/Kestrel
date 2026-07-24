@@ -22,9 +22,40 @@ Kestrel is built as an ultra-lightweight, high-performance alternative to Dozzle
 
 ## Quickstart
 
-### Option 1: Run the Pre-compiled Binary (Recommended)
+### Option 1: Use the docker image from Docker Hub (Recommended)
 
-1. Download the latest release binary for your OS (Linux / Windows) from the Releases page.
+1. Create the following `docker-compose.yml` file
+
+```
+services:
+  Kestrel:
+    container_name: Kestrel
+    image: leonjurgen870/kestrel:v0.1.0
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - RUST_LOG=info
+    restart: unless-stopped
+
+```
+
+(This file is also included in the repository)
+
+2. Run it using
+
+```
+docker compose up -d
+```
+
+---
+
+3. Open `http://localhost:3000` in your browser.
+
+### Option 2: Run the Pre-compiled Binary (Linux Only)
+
+1. Download the latest release binary for your OS from the Releases page.
 2. Ensure your Docker daemon is running.
 3. Execute the binary:
 
@@ -37,11 +68,11 @@ chmod +x kestrel
 .\kestrel.exe
 ```
 
-4. Open `http://localhost:3000` in your browser. (Please ensure your localhost port 3000 is free before running.)
+4. Open `http://localhost:3000` in your browser.
 
 ---
 
-### Option 2: Build from Source
+### Option 3: Build from Source
 
 #### Prerequisites
 
@@ -80,6 +111,6 @@ cargo run --release
 
 ## Roadmap & Design Requirements
 
-Interested in where Kestrel is heading or the underlying core philosophy? Check out our [REQUIREMENTS.md](./REQUIREMENTS.md) to see planned features like JSON log formatting, virtual log scrolling, and remote SSH agentless streaming.
+Interested in where Kestrel is heading or the underlying core philosophy? Check out my [REQUIREMENTS.md](./REQUIREMENTS.md) to see planned features like JSON log formatting, virtual log scrolling, and remote SSH agentless streaming.
 
 ---

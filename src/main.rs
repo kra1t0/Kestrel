@@ -46,7 +46,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .with_state(docker_client);
 
     //Server to localhost
-    let address = "127.0.0.1:3000";
+    let address = "0.0.0.0:3000";
     let listener = tokio::net::TcpListener::bind(address).await?;
     println!(
         "[+] Kestrel server started successfully on {}",

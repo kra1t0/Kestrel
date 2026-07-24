@@ -30,7 +30,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrx.target }}
+          targets: ${{ matrix.target }}
 
       - name: Build binary (Release mode)
         run: cargo build --release --target ${{ matrix.target }}
